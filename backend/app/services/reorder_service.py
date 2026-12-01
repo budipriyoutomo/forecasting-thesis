@@ -34,6 +34,11 @@ thesis), sedangkan lead time dalam HARI. μ/σ dikonversi ke harian dulu:
   μ_d = μ_p / days_in_period,  σ_d = σ_p / √days_in_period  (asumsi demand
   harian independen). Z = Φ⁻¹(service level / 100); service level dari master data
   Pengaturan Forecast (Fase 11.4, default 95).
+
+CR 1 Des 2026 — σ harian safety stock dari PEMAKAIAN AKTUAL vs STANDAR (template upload
+pemakaian aktual, Menu Persediaan Material), bukan lagi dari deret forecast:
+  σ_d = (Σ actual usage − Σ standard usage) ÷ (jumlah periode historis × 30 hari)
+(`compute_daily_usage_deviation`). Material tanpa data pemakaian → fallback σ forecast di atas.
 """
 import math
 from dataclasses import dataclass
@@ -61,6 +66,23 @@ def period_to_daily(mu: float, sigma: float, days: float) -> tuple[float, float]
     if days <= 0:
         raise ValueError("days harus > 0")
     return float(mu) / days, float(sigma) / math.sqrt(days)
+
+
+# CR 1 Des 2026: hari per bulan pada rumus deviasi pemakaian harian (keputusan user).
+USAGE_DAYS_PER_MONTH = 30
+
+
+def compute_daily_usage_deviation(
+    actual_total: float, standard_total: float, periods: int, days_per_month: float = USAGE_DAYS_PER_MONTH
+) -> float | None:
+    """σ harian = (Σ aktual − Σ standar) ÷ (jumlah periode × hari per bulan).
+
+    Tanpa periode → None (tak terdefinisi). Aktual < standar → 0 (SS tidak negatif).
+    """
+    denom = int(periods) * float(days_per_month)
+    if denom <= 0:
+        return None
+    return max(0.0, (float(actual_total) - float(standard_total)) / denom)
 
 
 def days_in_period(dates) -> float:
@@ -463,6 +485,7 @@ class ReorderService:
         material_series = breakdown_requirements_series(product_series, bom_lines)
 
         waste = await self._usage.waste_factors(list(material_series)) if self._usage else {}
+        deviations = await self._usage.usage_deviations(list(material_series)) if self._usage else {}
         snapshots = await self._stock.latest_stock() if self._stock else {}
 
         recommendations = []
@@ -474,6 +497,11 @@ class ReorderService:
             mu_p = float(np.mean(arr)) if len(arr) else 0.0
             sigma_p = float(np.std(arr, ddof=1)) if len(arr) > 1 else 0.0
             mu, sigma = period_to_daily(mu_p, sigma_p, period_days)
+            # CR 1 Des 2026: σ harian dari pemakaian aktual vs standar bila datanya ada.
+            dev = deviations.get(str(material_id))
+            sigma_source = "forecast"
+            if dev is not None and dev.sigma_daily is not None:
+                sigma, sigma_source = float(dev.sigma_daily), "usage"
             if str(material_id) in snapshots:
                 stock_qty, stock_source = snapshots[str(material_id)][1], "snapshot"
             else:
@@ -551,6 +579,11 @@ class ReorderService:
                     adjustment_source=adj.source if adj is not None else None,
                     mu_period=_dec(mu_p),
                     sigma_period=_dec(sigma_p),
+                    sigma_daily=_dec(sigma),
+                    sigma_source=sigma_source,
+                    usage_actual_total=_dec(dev.actual_total) if sigma_source == "usage" else None,
+                    usage_standard_total=_dec(dev.standard_total) if sigma_source == "usage" else None,
+                    usage_periods=int(dev.periods) if sigma_source == "usage" else None,
                     period_days=_dec(period_days),
                     lead_time_days_used=_dec(material.lead_time_days),
                     z_value=_dec(z),

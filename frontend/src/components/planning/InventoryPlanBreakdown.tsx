@@ -119,8 +119,9 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
         {/* 2. Safety stock & buffer stock */}
         <TabsContent value="ss" className="flex flex-col gap-2">
           <Formula>
-            SS = Z × σ harian × √L, dengan σ harian = σ per periode ÷ √(hari per periode) dan Z = Φ⁻¹(service
-            level). Buffer stock = max(0, faktor waste − 1) × μ kebutuhan per periode, faktor waste = Σ pemakaian
+            SS = Z × σ harian × √L, dengan σ harian = (Σ pemakaian aktual − Σ pemakaian standar) ÷ (jumlah
+            periode historis × 30 hari) dari upload pemakaian aktual (Persediaan Material) dan Z = Φ⁻¹(service
+            level). Material tanpa data pemakaian memakai fallback σ forecast = σ per periode ÷ √(hari per periode). Buffer stock = max(0, faktor waste − 1) × μ kebutuhan per periode, faktor waste = Σ pemakaian
             aktual ÷ Σ pemakaian standar.
           </Formula>
           <ScrollTable>
@@ -128,7 +129,9 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
               <TableRow>
                 <TableHead>Material</TableHead>
                 <TableHead className={NUM}>μ / periode</TableHead>
-                <TableHead className={NUM}>σ / periode</TableHead>
+                <TableHead className={NUM}>Σ pemakaian aktual</TableHead>
+                <TableHead className={NUM}>Σ pemakaian standar</TableHead>
+                <TableHead className={NUM}>Periode historis</TableHead>
                 <TableHead className={NUM}>σ harian</TableHead>
                 <TableHead className={NUM}>Lead time (L)</TableHead>
                 <TableHead className={NUM}>Z (service level)</TableHead>
@@ -143,14 +146,23 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
                 if (!r) return null;
                 const sigma = num(r.sigma_period);
                 const days = num(r.period_days);
-                const sigmaDaily = sigma !== null && days ? sigma / Math.sqrt(days) : null;
+                // Rekomendasi sebelum CR 1 Des 2026 tak punya sigma_daily → σ forecast (rumus lama).
+                const sigmaDaily = num(r.sigma_daily) ?? (sigma !== null && days ? sigma / Math.sqrt(days) : null);
+                const fromUsage = r.sigma_source === "usage";
                 const manual = materialById.get(id)?.manual_safety_stock != null;
                 return (
                   <TableRow key={id}>
                     <TableCell className="whitespace-nowrap">{label(id)}</TableCell>
                     <TableCell className={NUM}>{formatNumber(r.mu_period ?? null)}</TableCell>
-                    <TableCell className={NUM}>{formatNumber(r.sigma_period ?? null)}</TableCell>
-                    <TableCell className={NUM}>{formatNumber(sigmaDaily, 4)}</TableCell>
+                    <TableCell className={NUM}>{fromUsage ? formatNumber(r.usage_actual_total ?? null) : "—"}</TableCell>
+                    <TableCell className={NUM}>{fromUsage ? formatNumber(r.usage_standard_total ?? null) : "—"}</TableCell>
+                    <TableCell className={NUM}>{fromUsage ? `${formatNumber(r.usage_periods ?? null)} bln` : "—"}</TableCell>
+                    <TableCell className={NUM}>
+                      {formatNumber(sigmaDaily, 4)}
+                      {!fromUsage && sigmaDaily !== null && (
+                        <span className="block text-xs text-muted-foreground">fallback σ forecast</span>
+                      )}
+                    </TableCell>
                     <TableCell className={NUM}>
                       {r.lead_time_days_used != null ? `${formatNumber(r.lead_time_days_used)} hari` : "—"}
                     </TableCell>

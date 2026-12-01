@@ -37,6 +37,15 @@ class FakeUsageRepo:
             out[str(r.material_id)] = (a + float(r.actual_usage), s + float(r.standard_usage))
         return out
 
+    async def usage_stats_by_material(self, material_ids=None):
+        out = {}
+        for r in self.rows:
+            if material_ids is not None and str(r.material_id) not in {str(m) for m in material_ids}:
+                continue
+            a, s, periods = out.get(str(r.material_id), (0.0, 0.0, set()))
+            out[str(r.material_id)] = (a + float(r.actual_usage), s + float(r.standard_usage), periods | {r.period})
+        return {k: (a, s, len(p)) for k, (a, s, p) in out.items()}
+
 
 class ByCode:
     def __init__(self, items):
@@ -151,3 +160,22 @@ async def test_import_desimal_koma_excel_indonesia():
     cap = next(r for r in repo.rows if r.material_id == "m1")
     assert float(btl.actual_usage) == 1030.5 and float(btl.standard_usage) == 1000.25
     assert float(cap.production_output) == 1000.5 and float(cap.standard_usage) == 2001  # × BOM 2
+
+
+@pytest.mark.asyncio
+async def test_usage_deviation_per_material_periode_distinct():
+    # m1: dua baris per produk pada periode yang sama → dihitung 1 periode.
+    rows = [
+        SimpleNamespace(material_id="m1", product_id="p1", period=date(2026, 1, 1), actual_usage=700, standard_usage=600),
+        SimpleNamespace(material_id="m1", product_id="p2", period=date(2026, 1, 1), actual_usage=500, standard_usage=500),
+        SimpleNamespace(material_id="m1", product_id=None, period=date(2026, 2, 1), actual_usage=1100, standard_usage=1000),
+        SimpleNamespace(material_id="m2", product_id=None, period=date(2026, 1, 1), actual_usage=90, standard_usage=100),
+    ]
+    svc, _ = _svc(rows)
+    dev = await svc.usage_deviations()
+
+    m1 = dev["m1"]
+    assert (m1.actual_total, m1.standard_total, m1.periods) == (2300.0, 2100.0, 2)
+    assert m1.sigma_daily == pytest.approx(200 / (2 * 30))
+    assert dev["m2"].sigma_daily == 0.0
+    assert set(await svc.usage_deviations(["m2"])) == {"m2"}

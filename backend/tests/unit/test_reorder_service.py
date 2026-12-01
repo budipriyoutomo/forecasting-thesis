@@ -252,11 +252,52 @@ async def test_generate_forecast_bulanan_dikonversi_ke_harian(monkeypatch):
 
 
 class FakeUsage:
-    def __init__(self, factors):
+    def __init__(self, factors, deviations=None):
         self._f = factors
+        self._d = deviations or {}
 
     async def waste_factors(self, material_ids=None):
         return self._f
+
+    async def usage_deviations(self, material_ids=None):
+        return self._d
+
+
+# ── σ harian dari pemakaian aktual vs standar (CR 1 Des 2026) ──
+
+
+@pytest.mark.asyncio
+async def test_sigma_harian_dari_pemakaian_aktual_bukan_forecast():
+    from app.services.material_usage_service import UsageDeviation
+
+    dev = UsageDeviation(actual_total=36_442_747, standard_total=35_831_688, periods=24, sigma_daily=611_059 / 720)
+    svc = ReorderService(
+        reorder_repo=FakeReorderRepo(),
+        forecast_repo=FakeForecastRepo(_run(), [_dated_result("p1", [300, 360, 240, 300])]),
+        boms=FakeBomRepo({"p1": [_bom("p1", "M1", 1), _bom("p1", "M2", 1)]}),
+        materials=FakeMaterialRepo([_material("M1", "PF01", lead=9), _material("M2", "RM-002", lead=9)]),
+        usage=FakeUsage({}, {"M1": dev}),
+    )
+    recs = {str(r.material_id): r for r in await svc.generate_for_run(USER, "r1", current_stock={"M1": 0, "M2": 0})}
+
+    m1 = recs["M1"]
+    from statistics import NormalDist
+
+    z = NormalDist().inv_cdf(float(m1.service_level_pct_used) / 100)
+    # SS = Z × σ_harian(pemakaian) × √L
+    assert float(m1.safety_stock) == pytest.approx(z * (611_059 / 720) * 3, abs=0.01)
+    assert m1.sigma_source == "usage"
+    assert float(m1.sigma_daily) == pytest.approx(848.6931, abs=1e-4)
+    assert float(m1.usage_actual_total) == 36_442_747
+    assert float(m1.usage_standard_total) == 35_831_688
+    assert m1.usage_periods == 24
+
+    # Tanpa data pemakaian → fallback σ forecast per periode ÷ √hari per periode.
+    m2 = recs["M2"]
+    assert m2.sigma_source == "forecast"
+    sigma_p = float(m2.sigma_period)
+    assert float(m2.sigma_daily) == pytest.approx(sigma_p / math.sqrt(float(m2.period_days)), abs=1e-4)
+    assert m2.usage_periods is None
 
 
 @pytest.mark.asyncio

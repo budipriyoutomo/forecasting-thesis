@@ -110,6 +110,21 @@ export function ReorderDetail({ rec, unit }: { rec: ReorderRecommendation; unit?
         <dl className="grid gap-2 sm:grid-cols-2">
           <Item label="μ kebutuhan / periode">{q(rec.mu_period)}</Item>
           <Item label="σ kebutuhan / periode">{q(rec.sigma_period)}</Item>
+          <Item label="Σ pemakaian aktual (historis)">{formatNumber(rec.usage_actual_total ?? null)}</Item>
+          <Item label="Σ pemakaian standar (historis)">{formatNumber(rec.usage_standard_total ?? null)}</Item>
+          <Item label="Periode historis pemakaian">
+            {rec.usage_periods != null ? `${formatNumber(rec.usage_periods)} bln` : "—"}
+          </Item>
+          <Item label="σ harian (dipakai SS)">
+            {formatNumber(rec.sigma_daily ?? null, 4)}
+            {rec.sigma_source && (
+              <span className="block text-xs text-muted-foreground">
+                {rec.sigma_source === "usage"
+                  ? `(Σ aktual − Σ standar) ÷ (${rec.usage_periods ?? "—"} bln × 30 hari)`
+                  : "fallback σ forecast — belum ada data pemakaian aktual"}
+              </span>
+            )}
+          </Item>
           <Item label="Hari per periode">{rec.period_days != null ? `${formatNumber(rec.period_days)} hari` : "—"}</Item>
           <Item label="Lead time (L)">
             {rec.lead_time_days_used != null ? `${formatNumber(rec.lead_time_days_used)} hari` : "—"}

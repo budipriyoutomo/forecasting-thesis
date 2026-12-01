@@ -38,3 +38,16 @@ class SqlMaterialUsageRepository:
             stmt = stmt.where(MaterialUsage.material_id.in_(list(material_ids)))
         result = await self._session.execute(stmt)
         return {str(mid): (float(a or 0), float(s or 0)) for mid, a, s in result.all()}
+
+    async def usage_stats_by_material(self, material_ids=None) -> dict[str, tuple[float, float, int]]:
+        """{material_id: (Σ aktual, Σ standar, jumlah periode distinct)} — dasar σ harian SS."""
+        stmt = select(
+            MaterialUsage.material_id,
+            func.sum(MaterialUsage.actual_usage),
+            func.sum(MaterialUsage.standard_usage),
+            func.count(func.distinct(MaterialUsage.period)),
+        ).group_by(MaterialUsage.material_id)
+        if material_ids is not None:
+            stmt = stmt.where(MaterialUsage.material_id.in_(list(material_ids)))
+        result = await self._session.execute(stmt)
+        return {str(mid): (float(a or 0), float(s or 0), int(n or 0)) for mid, a, s, n in result.all()}

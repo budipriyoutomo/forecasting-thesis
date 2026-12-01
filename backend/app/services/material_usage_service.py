@@ -9,17 +9,31 @@ Kunci (material, produk, periode) yang sama ditimpa.
 
 Faktor waste = Σ aktual ÷ Σ standar seluruh periode tersimpan (agregat, bukan rata-rata
 rasio — periode bervolume kecil tidak mendominasi). Standar 0 → None.
+
+CR 1 Des 2026 — `usage_deviations`: σ harian safety stock per material =
+(Σ aktual − Σ standar) ÷ (jumlah periode distinct × 30 hari), lihat
+`reorder_service.compute_daily_usage_deviation`.
 """
 from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal
 
 from app.models.material_usage import MaterialUsage
 from app.services.bom_service import compute_standard_usage, compute_waste_factor
+from app.services.reorder_service import compute_daily_usage_deviation
 from app.utils.exceptions import UploadInvalidFormatError
 from app.utils.tabular import cell, is_blank_row, parse_decimal_id, parse_iso_date, read_table, require_columns
 
 # Kolom Numeric(18, 4) → bagian bulat maksimal 14 digit; lebih dari itu ditolak DB (500).
 _MAX_VALUE = Decimal(10) ** 14
+
+
+@dataclass(frozen=True)
+class UsageDeviation:
+    actual_total: float
+    standard_total: float
+    periods: int  # jumlah periode (bulan) distinct yang tersimpan
+    sigma_daily: float | None
 
 
 class MaterialUsageService:
@@ -36,6 +50,13 @@ class MaterialUsageService:
     async def waste_factors(self, material_ids=None) -> dict[str, float | None]:
         totals = await self._repo.totals_by_material(material_ids)
         return {mid: compute_waste_factor(actual, standard) for mid, (actual, standard) in totals.items()}
+
+    async def usage_deviations(self, material_ids=None) -> dict[str, UsageDeviation]:
+        stats = await self._repo.usage_stats_by_material(material_ids)
+        return {
+            mid: UsageDeviation(actual, standard, periods, compute_daily_usage_deviation(actual, standard, periods))
+            for mid, (actual, standard, periods) in stats.items()
+        }
 
     async def import_usage(self, filename: str, content: bytes) -> dict:
         df = read_table(filename, content)

@@ -1394,3 +1394,25 @@ sama-sama menghasilkan biaya 0. Ringkasan template (overhead, depresiasi, Saran 
 - Periode non-bulanan diskalakan hari ÷ (365/12). Run tanpa proyeksi → `cost_basis = "eoq"` (perilaku lama).
 - Tanpa migration; field cost-summary additive. Biaya kekurangan tidak berubah (qty tak terpenuhi × harga jual).
 
+## σ Harian Safety Stock dari Pemakaian Aktual vs Standar (1 Des 2026)
+
+**Masalah (laporan user).** Rumus standar deviasi permintaan harian salah: σ_d diambil dari deret forecast
+(σ_p ÷ √hari per periode, Fase 11.0), padahal seharusnya dari selisih pemakaian aktual vs standar.
+
+**Keputusan user.**
+- σ_d = (Σ actual usage − Σ standard usage) ÷ (jumlah periode data historis × jumlah hari per bulan).
+- Actual & standard usage dari template upload pemakaian aktual (Menu Persediaan Material,
+  `material_usage_history`); total = seluruh data historis (contoh: Jan 2024 – Des 2025 = 24 bulan).
+- Jumlah hari per bulan = 30.
+- Contoh PF01 (Preform White): (36.442.747 − 35.831.688) ÷ (24 × 30) = 848,69 ≈ 849.
+
+**Keputusan teknis (assistant, bisa dikoreksi):**
+- Jumlah periode = jumlah **periode distinct** per material (baris per produk pada bulan sama dihitung 1).
+- Aktual < standar → σ_d = 0 (SS tidak negatif).
+- Material tanpa data pemakaian → **fallback** σ forecast lama (σ_p ÷ √d), ditandai `sigma_source = forecast`.
+- 30 hari = konstanta `USAGE_DAYS_PER_MONTH` (belum master data).
+- μ_d (ROP, demand selama lead time) tetap dari forecast. Fungsi murni `compute_daily_usage_deviation` di
+  `reorder_service`; α efektif adjust kapasitas otomatis memakai σ_d baru.
+- Migration additive `c9e5a1f4d637`: `sigma_daily`, `sigma_source`, `usage_actual_total`, `usage_standard_total`,
+  `usage_periods`. Rekomendasi lama tidak dihitung ulang — jalankan ulang perencanaan.
+

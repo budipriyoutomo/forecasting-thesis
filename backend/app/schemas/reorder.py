@@ -56,6 +56,13 @@ class ReorderRecommendationOut(BaseModel):
     eoq_raw_qty: Decimal | None = None
     ordering_cost_per_order: Decimal | None = None
     holding_cost_per_unit: Decimal | None = None
+    # CR 1 Des 2026 — σ harian yang dipakai SS & sumbernya (usage | forecast) + input rumus
+    # deviasi pemakaian: Σ aktual, Σ standar, jumlah periode (σ = (a − b) ÷ (periode × 30)).
+    sigma_daily: Decimal | None = None
+    sigma_source: str | None = None
+    usage_actual_total: Decimal | None = None
+    usage_standard_total: Decimal | None = None
+    usage_periods: int | None = None
     # Fase 11.14 — override planner yang BERLAKU untuk (run, material); angka sistem tetap
     # di `recommended_order_qty`. null = belum di-override.
     override_qty: Decimal | None = None

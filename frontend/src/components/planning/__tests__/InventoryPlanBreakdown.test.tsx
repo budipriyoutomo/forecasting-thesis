@@ -35,11 +35,14 @@ const rec = (over: Partial<ReorderRecommendation>): ReorderRecommendation => ({
   rop_formula_used: "with_buffer", order_qty_policy_used: "eoq", order_up_to_level: "740",
   current_stock_used: "1000", stock_source: "snapshot", mu_period: "750", sigma_period: "212.13",
   period_days: "30", lead_time_days_used: "7", z_value: "1.6449", service_level_pct_used: "95",
+  sigma_daily: "848.6931", sigma_source: "usage", usage_actual_total: "36442747", usage_standard_total: "35831688",
+  usage_periods: 24,
   ordering_cost: "450000", holding_cost: "750000", total_inventory_cost: "1200000", ...over,
 });
 
 const RECS = [rec({}), rec({ material_id: "m2", safety_stock: "10", buffer_stock: "0", waste_factor: null, eoq_method: "dynamic",
-  eoq_qty: "7300", eoq_raw_qty: "7300", moq_used: "0", holding_rate_used: null, mu_period: "100" })];
+  eoq_qty: "7300", eoq_raw_qty: "7300", moq_used: "0", holding_rate_used: null, mu_period: "100",
+  sigma_daily: "38.7298", sigma_source: "forecast", usage_actual_total: null, usage_standard_total: null, usage_periods: null })];
 
 const MATERIALS = [
   { id: "m1", code: "CAP-01", name: "Cap Merah", unit: "PCS", category: "Cap", lead_time_days: 7, manual_safety_stock: null },
@@ -74,6 +77,20 @@ describe("InventoryPlanBreakdown — Perencanaan persediaan", () => {
     expect(m1.textContent).toContain("1,04"); // faktor waste
     expect(m1.textContent).toContain("30"); // buffer
     expect(rowOf("CAP-02").textContent).toMatch(/belum ada data pemakaian/i);
+  });
+
+  it("2b. σ harian = (Σ aktual − Σ standar) ÷ (periode × 30) dari pemakaian aktual", async () => {
+    renderIt();
+    await userEvent.click(screen.getByRole("tab", { name: /safety/i }));
+    expect(screen.getByText(/Σ pemakaian aktual − Σ pemakaian standar/i)).toBeDefined();
+    const m1 = rowOf("CAP-01");
+    expect(m1.textContent).toContain("36.442.747");
+    expect(m1.textContent).toContain("35.831.688");
+    expect(m1.textContent).toContain("24");
+    expect(m1.textContent).toContain("848,6931");
+    const m2 = rowOf("CAP-02");
+    expect(m2.textContent).toContain("38,7298");
+    expect(m2.textContent).toMatch(/fallback σ forecast/i);
   });
 
   it("3. total kebutuhan = MRP + safety stock + buffer stock", async () => {

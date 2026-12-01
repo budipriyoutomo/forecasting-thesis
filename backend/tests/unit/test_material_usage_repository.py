@@ -32,3 +32,13 @@ async def test_upsert_list_totals():
     assert await repo.totals_by_material(["m1"]) == {"m1": (1030.0, 1000.0)}
     await repo.list("m1")
     await repo.list()
+
+
+@pytest.mark.asyncio
+async def test_usage_stats_by_material_jumlah_dan_periode():
+    s = _session([("m1", 36442747, 35831688, 24)])
+    repo = SqlMaterialUsageRepository(s)
+    assert await repo.usage_stats_by_material(["m1"]) == {"m1": (36442747.0, 35831688.0, 24)}
+    assert await SqlMaterialUsageRepository(_session([("m2", None, None, 0)])).usage_stats_by_material() == {
+        "m2": (0.0, 0.0, 0)
+    }

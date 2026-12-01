@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String, func
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -74,6 +74,13 @@ class ReorderRecommendation(Base):
     eoq_raw_qty: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     ordering_cost_per_order: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     holding_cost_per_unit: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    # CR 1 Des 2026 — σ harian yang DIPAKAI SS & sumbernya: usage = (Σ aktual − Σ standar) ÷
+    # (periode × 30) dari pemakaian aktual; forecast = σ_periode ÷ √hari (fallback tanpa data).
+    sigma_daily: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    sigma_source: Mapped[str | None] = mapped_column(String(10), nullable=True)  # usage | forecast
+    usage_actual_total: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True)
+    usage_standard_total: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True)
+    usage_periods: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

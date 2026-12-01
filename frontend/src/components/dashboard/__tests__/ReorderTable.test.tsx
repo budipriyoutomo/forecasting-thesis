@@ -232,6 +232,8 @@ describe("ReorderDetail — semua field ReorderRecommendation tampil (CR v3.6 §
     unit_price_used: "2500", holding_rate_used: "20",
     mu_period: "310", sigma_period: "42.5", period_days: "31", lead_time_days_used: "7", z_value: "1.6449",
     service_level_pct_used: "95", eoq_raw_qty: "377.3", ordering_cost_per_order: "250000", holding_cost_per_unit: "15",
+    sigma_daily: "848.6931", sigma_source: "usage", usage_actual_total: "36442747",
+    usage_standard_total: "35831688", usage_periods: 24,
   };
 
   // Label/nilai yang mewakili tiap field — bila field baru ditambah ke tipe, tambahkan di sini.
@@ -275,6 +277,11 @@ describe("ReorderDetail — semua field ReorderRecommendation tampil (CR v3.6 §
     eoq_raw_qty: /^377,3$/,
     ordering_cost_per_order: /250\.000/,
     holding_cost_per_unit: /^Rp 15$/,
+    sigma_daily: /^848,6931$/,
+    sigma_source: /\(Σ aktual − Σ standar\) ÷ \(24 bln × 30 hari\)/,
+    usage_actual_total: /^36\.442\.747$/,
+    usage_standard_total: /^35\.831\.688$/,
+    usage_periods: /^24 bln$/,
   };
 
   it.each(Object.entries(EXPECTED))("%s", async (_field, pattern) => {

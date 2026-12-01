@@ -30,6 +30,8 @@ router = APIRouter(prefix="/reorder", tags=["reorder"])
 CALC_INPUT_FIELDS = (
     "mu_period", "sigma_period", "period_days", "lead_time_days_used", "z_value",
     "service_level_pct_used", "eoq_raw_qty", "ordering_cost_per_order", "holding_cost_per_unit",
+    # CR 1 Des 2026 — σ harian dari pemakaian aktual vs standar
+    "sigma_daily", "sigma_source", "usage_actual_total", "usage_standard_total", "usage_periods",
 )
 
 

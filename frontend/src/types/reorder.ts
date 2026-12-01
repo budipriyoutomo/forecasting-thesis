@@ -48,4 +48,11 @@ export interface ReorderRecommendation {
   eoq_raw_qty?: string | null; // EOQ hasil rumus sebelum pembulatan MOQ
   ordering_cost_per_order?: string | null; // S, biaya pesan per pesanan (Rp)
   holding_cost_per_unit?: string | null; // H, biaya simpan per unit per periode (EOQ dinamis)
+  // CR 1 Des 2026 — σ harian yang DIPAKAI SS. usage = (Σ aktual − Σ standar) ÷ (periode × 30)
+  // dari upload pemakaian aktual; forecast = σ_periode ÷ √hari (fallback tanpa data pemakaian).
+  sigma_daily?: string | null;
+  sigma_source?: "usage" | "forecast" | null;
+  usage_actual_total?: string | null; // Σ pemakaian aktual seluruh periode historis
+  usage_standard_total?: string | null; // Σ pemakaian standar seluruh periode historis
+  usage_periods?: number | null; // jumlah periode (bulan) historis
 }

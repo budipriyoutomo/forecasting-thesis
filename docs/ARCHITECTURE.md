@@ -300,7 +300,7 @@ forecastiq/
 | id | UUID | PK |
 | run_id | UUID FK → forecast_runs | |
 | material_id | UUID FK → materials | |
-| safety_stock | NUMERIC | SS = Z × σ_harian × √L (L hari). μ/σ deret forecast per periode dikonversi: μ_d = μ_p/d, σ_d = σ_p/√d, d = median selisih tanggal forecast (Fase 11.0). Z = Φ⁻¹(`forecast_settings.service_level_pct`/100) — master data sejak Fase 11.4 |
+| safety_stock | NUMERIC | SS = Z × σ_harian × √L (L hari). **Sejak 1 Des 2026** σ_d = (Σ actual usage − Σ standard usage) ÷ (jumlah periode historis × 30 hari) dari `material_usage_history` (upload pemakaian aktual, Menu Persediaan Material; periode = bulan distinct; aktual < standar → 0). Material tanpa data pemakaian → fallback σ_d = σ_p/√d (deret forecast, d = median selisih tanggal forecast, Fase 11.0). μ_d = μ_p/d tetap dari forecast. Z = Φ⁻¹(`forecast_settings.service_level_pct`/100) — master data sejak Fase 11.4 |
 | buffer_stock | NUMERIC, nullable | max(0, faktor waste − 1) × μ_p (`bom_service.compute_buffer_qty`, Fase 11.1; `compute_buffer_stock` lama dihapus) |
 | waste_factor | NUMERIC, nullable | Σ aktual ÷ Σ standar pemakaian; NULL = belum ada data pemakaian aktual |
 | reorder_point | NUMERIC | `compute_rop`: μ_d·L + SS (`standard`) atau + B (`with_buffer`, default) — `forecast_settings.rop_formula` |
@@ -322,6 +322,8 @@ forecastiq/
 | period_days, lead_time_days_used | NUMERIC(9,4), nullable | 23 Nov 2026 — hari per periode & lead time (hari) yang dipakai konversi harian |
 | z_value, service_level_pct_used | NUMERIC, nullable | 23 Nov 2026 — Z = Φ⁻¹(SL) & target service level (%) dari Pengaturan Forecast |
 | eoq_raw_qty | NUMERIC(18,4), nullable | 23 Nov 2026 — EOQ hasil rumus sebelum pembulatan ke kelipatan MOQ (`eoq_qty` = sesudah) |
+| sigma_daily, sigma_source | NUMERIC(18,4) / VARCHAR(10), nullable | 1 Des 2026 — σ harian yang DIPAKAI SS & sumbernya: `usage` (pemakaian aktual vs standar) \| `forecast` (fallback); NULL = baris lama |
+| usage_actual_total, usage_standard_total, usage_periods | NUMERIC(20,4) / INTEGER, nullable | 1 Des 2026 — input rumus σ `usage`: Σ aktual, Σ standar, jumlah periode historis; NULL bila sumber `forecast` |
 | ordering_cost_per_order, holding_cost_per_unit | NUMERIC(18,4), nullable | 23 Nov 2026 — S (Rp/pesanan) & H (Rp/unit/periode, EOQ dinamis) dari template biaya aktif / env |
 
 > `current_stock` **bukan** kolom persisten di tabel ini — dikirim sebagai parameter request saat `POST /api/v1/reorder/recommendations` (lihat §5), karena stok aktual berubah-ubah dan sumber kebenarannya ada di luar ForecastIQ (belum ada integrasi ERP/WMS di MVP, lihat `PRD.md` §Out-of-scope).
@@ -1077,6 +1079,7 @@ Sumber keputusan: `docs/REVISI_V2.md` §6.1 & `RECONCILIATION.md` §"Rekonsilias
 | `stock_projections.receipt_qty` nullable tanpa server default (proyeksi baru menulis NULL; kedatangan = `order_qty`) | kedatangan = hasil ROP (20 Nov 2026) | `c2d3e4f5a6b7` |
 | `reorder_recommendations.mu_period/sigma_period/period_days/lead_time_days_used/z_value/service_level_pct_used/eoq_raw_qty/ordering_cost_per_order/holding_cost_per_unit` | input perhitungan untuk tampilan "Perencanaan persediaan" (23 Nov 2026) | `a7c3e9d2b415` |
 | `forecast_settings.order_qty_policy` server default `eoq` + baris yang ada di-set `eoq` (keputusan user) | qty pembelian = kelipatan EOQ (23 Nov 2026) | `b8d4f0e3c526` |
+| `reorder_recommendations.sigma_daily/sigma_source/usage_actual_total/usage_standard_total/usage_periods` | σ harian SS dari pemakaian aktual vs standar (1 Des 2026) | `c9e5a1f4d637` |
 
 ### Endpoint baru
 ```
@@ -1106,7 +1109,7 @@ GET  /material-components                          # seluruh komponen (kolom Lev
 ```
 
 ### Rumus inti
-- SS = Z·σ_d·√L, ROP = μ_d·L + SS (+ buffer bila `rop_formula = with_buffer`, default); μ_d = μ_p/d, σ_d = σ_p/√d, d = median selisih tanggal forecast; Z = Φ⁻¹(service level).
+- SS = Z·σ_d·√L, ROP = μ_d·L + SS (+ buffer bila `rop_formula = with_buffer`, default); μ_d = μ_p/d, d = median selisih tanggal forecast; σ_d = (Σ aktual − Σ standar) ÷ (periode historis × 30) dari pemakaian aktual (1 Des 2026, `compute_daily_usage_deviation`), fallback σ_p/√d bila material belum punya data pemakaian; Z = Φ⁻¹(service level).
 - Buffer = max(0, Σaktual/Σstandar − 1) × μ_p.
 - EOQ klasik = √(2AS/iC), TC = (A/Q)S + (Q/2)iC, A = rata-rata kebutuhan periode × periode/tahun (bulanan 12). **23 Nov 2026:** deret kebutuhan EOQ = MRP + (SS + B) ÷ n per periode (`eoq_requirement_series`) → Σ = total kebutuhan; dihitung SETELAH SS & B (termasuk adjust kapasitas). Baseline memakai SS & B sistem dari rekomendasi run yang sama. Baseline TIC memakai aturan `choose_eoq` yang sama per material.
 - Proyeksi: pre = opening − usage; order (= **kedatangan**, tiba di periode yang sama) = `compute_order_qty(policy, pre, ROP, S, EOQ, MOQ)` dari rekomendasi reorder run yang sama (pesan bila pre ≤ ROP, v3.3); input kedatangan manual (`receipt`) dihapus 20 Nov 2026; ending = max(0, pre + order); shortage = max(0, −(pre + order)); utilisasi = stok ÷ kapasitas × 100.
