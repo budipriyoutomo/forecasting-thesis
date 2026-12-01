@@ -20,7 +20,8 @@ export interface CostSummary {
   // 23 Nov 2026 — rincian TIC baseline (biaya pesan + biaya simpan)
   baseline_ordering_cost?: string | null;
   baseline_holding_cost?: string | null;
-  // 28 Nov 2026 — basis biaya evaluasi: "projection" = biaya pesan Σ qty pembelian × harga,
+  // 28 Nov 2026 — basis biaya evaluasi: "projection" = biaya pesan total kebutuhan (MRP + SS + B) × harga
+  // beli (CR 1 Des 2026; sebelumnya Σ qty pembelian × harga),
   // biaya simpan Σ stok akhir (dus) × tarif H; "eoq" = belum ada proyeksi (rumus EOQ lama)
   cost_basis?: "projection" | "eoq";
   holding_rate_per_dus?: string | null; // Rp/dus/bulan = Saran H template aktif
@@ -35,6 +36,9 @@ export interface MaterialCost {
   holding_cost: string | null;
   baseline_ordering_cost: string | null; // existing
   baseline_holding_cost: string | null;
+  // CR 1 Des 2026 — total kebutuhan = Σ MRP + SS + buffer (dasar biaya pesan)
+  total_requirement?: string | null;
+  baseline_total_requirement?: string | null;
 }
 
 export type MetricScope = "baseline" | "forecastiq";

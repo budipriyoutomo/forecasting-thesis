@@ -538,6 +538,7 @@ GET    /api/v1/dashboard/summary         # latest_run = run terbaru organisasi; 
 > - `GET /boms` menambah field read-only `line_cost` (= `qty_per_unit × unit_price`, null bila material tanpa harga).
 > - `GET /forecast/runs/{run_id}/cost-summary` menambah `purchase_cost`, `n_materials_without_price`, dan `cost_source` (`template` / `env`) — additive, TIC tidak berubah.
 > - **23 Nov 2026:** `cost-summary` menambah `baseline_ordering_cost` & `baseline_holding_cost` (rincian TIC baseline; `baseline_inventory_cost` = jumlah keduanya) untuk langkah "4. Evaluasi usulan inventory" — additive.
+> - **1 Des 2026:** `cost-summary.materials[]` menambah `total_requirement` & `baseline_total_requirement` (Σ MRP + SS + B, dasar biaya pesan) — additive.
 > - **28 Nov 2026:** `cost-summary` menambah `cost_basis` (`projection`/`eoq`), `holding_rate_per_dus`, `n_materials_without_order_price`, `n_materials_without_capacity`, `materials[]` — additive. Dengan basis `projection`, nilai `total_*`/`baseline_*` memakai rumus proyeksi stok (§6.8).
 
 > **Pola `POST` sebelum `GET` untuk resource yang di-generate** (bukan sekadar CRUD): `reorder_recommendations` di-generate dari hasil forecast + BOM + `current_stock` request-time, jadi wajib ada `POST` yang menghitung & menyimpan, baru `GET` yang memfilter/menampilkan hasil tersimpan. Ikuti pola yang sama bila menambah resource turunan baru di masa depan — lihat `AGENTS.md` §11.
@@ -1040,7 +1041,11 @@ punya proyeksi stok, `cost-summary` (langkah "4. Evaluasi usulan inventory" & da
 skenario (`proposed` = usulan, `baseline` = existing), per material:
 
 ```
-biaya pesan  = Σ order_qty (qty pembelian proyeksi) × materials.unit_price
+biaya pesan  = total kebutuhan × materials.unit_price                       (CR 1 Des 2026)
+               total kebutuhan = Σ usage_qty (MRP horizon proyeksi) + SS + buffer stock
+               usulan: SS/B berlaku (reorder_recommendations); existing: SS/B SISTEM
+               (safety_stock_system/buffer_stock_system, fallback nilai berlaku); tanpa rekomendasi → 0
+               (sebelum 1 Des 2026: Σ order_qty proyeksi × harga)
 biaya simpan = Σ ending_qty ÷ pcs_per_dus(grup material) × H × bulan/periode
 H (Rp/dus/bulan) = (overhead + perawatan + depresiasi aset) per bulan ÷ total kapasitas gudang (dus)
                  = "Saran H" ringkasan template biaya aktif (summarize_template)

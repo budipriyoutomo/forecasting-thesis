@@ -84,7 +84,8 @@ describe("InventoryEvaluation — evaluasi usulan inventory", () => {
     expect(rowOf(/ordering cost/i).textContent).toContain("—");
   });
 
-  // 28 Nov 2026 — basis proyeksi: biaya pesan = Σ qty pembelian × harga; biaya simpan = Σ stok akhir × tarif H
+  // 28 Nov 2026 — basis proyeksi: biaya pesan = total kebutuhan (MRP + SS + buffer) × harga beli
+  // (CR 1 Des 2026; sebelumnya Σ qty pembelian × harga); biaya simpan = Σ stok akhir × tarif H
   const PROJ: CostSummary = {
     ...COST,
     cost_basis: "projection",
@@ -92,14 +93,16 @@ describe("InventoryEvaluation — evaluasi usulan inventory", () => {
     n_materials_without_order_price: 1,
     n_materials_without_capacity: 0,
     materials: [
-      { material_id: "m1", ordering_cost: "111000", holding_cost: "22000", baseline_ordering_cost: "333000", baseline_holding_cost: "44000" },
-      { material_id: "m2", ordering_cost: null, holding_cost: "5000", baseline_ordering_cost: null, baseline_holding_cost: "6000" },
+      { material_id: "m1", ordering_cost: "111000", holding_cost: "22000", baseline_ordering_cost: "333000", baseline_holding_cost: "44000",
+        total_requirement: "1110", baseline_total_requirement: "3330" },
+      { material_id: "m2", ordering_cost: null, holding_cost: "5000", baseline_ordering_cost: null, baseline_holding_cost: "6000",
+        total_requirement: "50", baseline_total_requirement: "60" },
     ],
   };
 
-  it("basis proyeksi: hint rumus qty pembelian × harga & tarif H", () => {
+  it("basis proyeksi: hint rumus total kebutuhan × harga beli & tarif H", () => {
     renderIt(PROJ);
-    expect(rowOf(/ordering cost/i).textContent).toMatch(/qty pembelian × harga/i);
+    expect(rowOf(/ordering cost/i).textContent).toMatch(/total kebutuhan \(MRP \+ safety stock \+ buffer stock\) × harga beli/i);
     expect(rowOf(/holding cost/i).textContent).toMatch(/Rp 2\.000/);
   });
 
@@ -107,6 +110,8 @@ describe("InventoryEvaluation — evaluasi usulan inventory", () => {
     renderIt(PROJ);
     const m1 = rowOf(/CAP-01/);
     for (const v of ["Rp 111.000", "Rp 22.000", "Rp 333.000", "Rp 44.000"]) expect(m1.textContent).toContain(v);
+    expect(m1.textContent).toContain("kebutuhan 1.110");
+    expect(m1.textContent).toContain("kebutuhan 3.330");
     expect(m1.textContent).not.toContain("Rp 200.000"); // bukan holding cost EOQ rekomendasi
   });
 

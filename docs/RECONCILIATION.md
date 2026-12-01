@@ -1416,3 +1416,21 @@ sama-sama menghasilkan biaya 0. Ringkasan template (overhead, depresiasi, Saran 
 - Migration additive `c9e5a1f4d637`: `sigma_daily`, `sigma_source`, `usage_actual_total`, `usage_standard_total`,
   `usage_periods`. Rekomendasi lama tidak dihitung ulang — jalankan ulang perencanaan.
 
+## Biaya Pesan = Total Kebutuhan Material × Harga Beli (1 Des 2026)
+
+**Keputusan user.** Rumus biaya pesan (biaya pembelian) di evaluasi inventory =
+**total kebutuhan material × harga beli material per unit**; total kebutuhan = MRP + Safety Stock + Buffer
+Stock; harga beli dari master data material. Menggantikan butir 1 §"Biaya Evaluasi Inventory Berbasis
+Proyeksi Stok" (Σ qty pembelian proyeksi × harga).
+
+**Keputusan teknis (assistant, bisa dikoreksi):**
+- Cakupan sama dengan 28 Nov: cost-summary basis `projection` (Evaluasi & dashboard). EOQ & reorder
+  (`reorder_recommendations.ordering_cost`, S manual template) tidak berubah; basis `eoq` (run tanpa
+  proyeksi) tidak berubah.
+- MRP = Σ `stock_projections.usage_qty` per skenario pada horizon (usulan: forecast × BOM, existing:
+  planning × BOM).
+- SS/B: usulan = nilai berlaku (setelah adjust kapasitas); existing = SS/B **sistem** (sama dengan skenario
+  baseline proyeksi). Material tanpa rekomendasi → SS = B = 0.
+- `materials[].total_requirement/baseline_total_requirement` ditampilkan sebagai subteks sel ordering cost.
+  Tanpa migration.
+

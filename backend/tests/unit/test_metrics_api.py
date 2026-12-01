@@ -99,8 +99,9 @@ async def test_cost_summary_basis_proyeksi(client):
     from tests.unit.test_cost_projection_basis import M1, _group_config, _overhead, _proj, _service, _template
 
     rows = [
-        _proj("M1", "proposed", "2026-01-01", 1000, 500), _proj("M1", "proposed", "2026-02-01", 0, 0),
-        _proj("M1", "baseline", "2026-01-01", 2000, 1500), _proj("M1", "baseline", "2026-02-01", 0, 0),
+        # CR 1 Des 2026: biaya pesan = (Σ MRP usage_qty + SS + B) × harga; tanpa rekomendasi SS = B = 0.
+        _proj("M1", "proposed", "2026-01-01", 1000, 500, 600), _proj("M1", "proposed", "2026-02-01", 0, 0, 400),
+        _proj("M1", "baseline", "2026-01-01", 2000, 1500, 1200), _proj("M1", "baseline", "2026-02-01", 0, 0, 800),
     ]
     app.dependency_overrides[get_cost_service] = lambda: _service(
         rows, [M1], [_group_config("cap", 100, 500)], _template([_overhead(1_000_000)])
@@ -117,6 +118,8 @@ async def test_cost_summary_basis_proyeksi(client):
     assert data["materials"][0]["material_id"] == "M1"
     assert Decimal(data["materials"][0]["baseline_ordering_cost"]) == Decimal("200000")
     assert Decimal(data["materials"][0]["baseline_holding_cost"]) == Decimal("30000")
+    assert Decimal(data["materials"][0]["total_requirement"]) == Decimal("1000")
+    assert Decimal(data["materials"][0]["baseline_total_requirement"]) == Decimal("2000")
 
 
 @pytest.mark.asyncio

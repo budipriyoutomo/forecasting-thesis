@@ -16,7 +16,10 @@ beli — INFORMASI saja, tidak masuk TIC (RECONCILIATION §"Konsolidasi Master D
 
 28 Nov 2026 (keputusan user) — basis PROYEKSI STOK untuk evaluasi inventory (cost_basis
 "projection", bila run sudah punya proyeksi stok & repo proyeksi di-inject):
-  biaya pesan  = Σ qty pembelian (order_qty proyeksi) × harga material per unit
+  biaya pesan  = total kebutuhan material × harga beli material per unit (master material)
+                 total kebutuhan = Σ MRP horizon (usage_qty proyeksi) + safety stock + buffer stock
+                 (CR 1 Des 2026; sebelumnya Σ qty pembelian proyeksi × harga). Usulan memakai SS/B
+                 yang berlaku, existing memakai SS/B SISTEM (sebelum adjust kapasitas).
   biaya simpan = Σ stok akhir per periode (dus) × tarif H × bulan/periode
                  tarif H = total biaya gudang per bulan (overhead + perawatan + depresiasi aset)
                  ÷ kapasitas gudang (dus) = "Saran H" ringkasan template biaya aktif.
@@ -60,6 +63,15 @@ def ordering_cost_from_orders(order_qtys, unit_price) -> float | None:
     return sum(float(q or 0) for q in order_qtys) * float(unit_price)
 
 
+def ordering_cost_from_requirement(usage_qtys, safety_stock, buffer, unit_price) -> tuple[float, float | None]:
+    """(total kebutuhan, biaya pesan) — total kebutuhan = Σ MRP + SS + buffer; biaya pesan =
+    total kebutuhan × harga beli per unit. Harga kosong/≤ 0 → biaya None (CR 1 Des 2026)."""
+    total = sum(float(q or 0) for q in usage_qtys) + float(safety_stock or 0) + float(buffer or 0)
+    if unit_price is None or float(unit_price) <= 0:
+        return total, None
+    return total, total * float(unit_price)
+
+
 def holding_cost_from_stock(ending_qtys, pcs_per_dus, rate_per_dus_month, months: float) -> float | None:
     """Biaya simpan = Σ (stok akhir ÷ pcs per dus) × tarif H (Rp/dus/bulan) × bulan per periode.
     Konversi/tarif tidak tersedia → None."""
@@ -78,6 +90,9 @@ class MaterialCost:
     holding_cost: Decimal | None = None
     baseline_ordering_cost: Decimal | None = None
     baseline_holding_cost: Decimal | None = None
+    # CR 1 Des 2026 — total kebutuhan (Σ MRP + SS + B) dasar biaya pesan, per skenario
+    total_requirement: Decimal | None = None
+    baseline_total_requirement: Decimal | None = None
 
 
 @dataclass
@@ -229,6 +244,8 @@ class CostService:
         rate = await self._holding_rate()
         months = months_per_period(days_in_period(sorted({str(r.period) for r in rows})))
         pcs_by_group = await self._pcs_per_dus_by_group()
+        # SS & B per material: usulan = berlaku, existing = sistem (sebelum adjust kapasitas).
+        recs = {str(r.material_id): r for r in (await self._reorder.list_by_run(run_id) if self._reorder else [])}
 
         series: dict[str, dict[str, list]] = {}
         for r in rows:
@@ -249,15 +266,25 @@ class CostService:
             no_price += 1 if price is None or float(price) <= 0 else 0
             no_capacity += 1 if pcs is None else 0
 
+            rec = recs.get(mid)
+            levels = {
+                "proposed": (
+                    float(getattr(rec, "safety_stock", 0) or 0), float(getattr(rec, "buffer_stock", 0) or 0)
+                ) if rec is not None else (0.0, 0.0),
+                "baseline": _system_stock_levels(rec) if rec is not None else (0.0, 0.0),
+            }
             cost = MaterialCost(material_id=mid)
-            for scenario, (o_key, h_key), (o_attr, h_attr) in (
-                ("proposed", ("po", "ph"), ("ordering_cost", "holding_cost")),
-                ("baseline", ("bo", "bh"), ("baseline_ordering_cost", "baseline_holding_cost")),
+            for scenario, (o_key, h_key), (o_attr, h_attr, r_attr) in (
+                ("proposed", ("po", "ph"), ("ordering_cost", "holding_cost", "total_requirement")),
+                ("baseline", ("bo", "bh"), ("baseline_ordering_cost", "baseline_holding_cost",
+                                            "baseline_total_requirement")),
             ):
                 srows = series[mid].get(scenario)
                 if not srows:
                     continue
-                o = ordering_cost_from_orders([r.order_qty for r in srows], price)
+                ss, buffer = levels[scenario]
+                need, o = ordering_cost_from_requirement([r.usage_qty for r in srows], ss, buffer, price)
+                setattr(cost, r_attr, _dec(need))
                 h = holding_cost_from_stock([r.ending_qty for r in srows], pcs, rate, months)
                 totals[o_key] += o or 0.0
                 totals[h_key] += h or 0.0

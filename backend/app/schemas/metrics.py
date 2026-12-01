@@ -9,10 +9,13 @@ from pydantic import BaseModel
 
 class MaterialCostOut(BaseModel):
     material_id: str
-    ordering_cost: Decimal | None = None  # usulan: Σ qty pembelian × harga
+    ordering_cost: Decimal | None = None  # usulan: total kebutuhan × harga beli (CR 1 Des 2026)
     holding_cost: Decimal | None = None  # usulan: Σ stok akhir (dus) × tarif H
     baseline_ordering_cost: Decimal | None = None
     baseline_holding_cost: Decimal | None = None
+    # CR 1 Des 2026 — total kebutuhan = Σ MRP + SS + buffer (dasar biaya pesan), per skenario
+    total_requirement: Decimal | None = None
+    baseline_total_requirement: Decimal | None = None
 
 
 class CostSummaryOut(BaseModel):

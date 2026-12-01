@@ -14,7 +14,8 @@ import type { ReorderRecommendation } from "@/types/reorder";
 // turnover, holding cost, ordering cost & shortage cost. Metrik per material dihitung backend
 // (inventory_metrics_service); di sini hanya rata-rata antar material untuk ringkasan. Biaya total
 // dari cost-summary (TIC baseline dirinci pesan + simpan).
-// 28 Nov 2026 — basis proyeksi (cost_basis "projection"): biaya pesan = Σ qty pembelian × harga material,
+// 28 Nov 2026 — basis proyeksi (cost_basis "projection"): biaya pesan = total kebutuhan (Σ MRP + SS +
+// buffer) × harga beli material (CR 1 Des 2026; sebelumnya Σ qty pembelian × harga),
 // biaya simpan = Σ stok akhir (dus) × tarif H (overhead + perawatan + depresiasi ÷ kapasitas gudang).
 
 const num = (v: string | number | null | undefined): number | null => {
@@ -22,6 +23,12 @@ const num = (v: string | number | null | undefined): number | null => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
+
+// Total kebutuhan (MRP + SS + buffer) dasar biaya pesan — subteks sel ordering cost.
+const Need = ({ value }: { value?: string | null }) =>
+  num(value) === null ? null : (
+    <span className="block text-xs text-muted-foreground">kebutuhan {formatNumber(value ?? null)}</span>
+  );
 
 const mean = (values: (number | null)[]): number | null => {
   const xs = values.filter((v): v is number => v !== null);
@@ -131,7 +138,7 @@ export function InventoryEvaluation({ metrics, cost, recommendations, materials 
     {
       label: "Ordering cost (biaya pesan)",
       hint: projection
-        ? "Σ material: qty pembelian × harga material per unit (dari proyeksi stok)"
+        ? "Σ material: total kebutuhan (MRP + safety stock + buffer stock) × harga beli per unit (master material)"
         : "Σ material, per tahun: (A ÷ Q) × S",
       kind: "money",
       higherIsBetter: false,
@@ -246,7 +253,7 @@ export function InventoryEvaluation({ metrics, cost, recommendations, materials 
           <h3 className="font-medium">Rincian per material</h3>
           <p className="text-sm text-muted-foreground">
             {projection
-              ? "E = existing (planning), U = usulan ForecastIQ. Biaya pesan = qty pembelian × harga; biaya simpan = stok akhir × tarif H."
+              ? "E = existing (planning), U = usulan ForecastIQ. Biaya pesan = total kebutuhan (MRP + SS + buffer) × harga beli; biaya simpan = stok akhir × tarif H."
               : "E = existing (planning), U = usulan ForecastIQ. Biaya pesan & simpan per material tersedia untuk usulan (dari rekomendasi reorder); baseline hanya total di ringkasan."}
           </p>
           <div className="overflow-x-auto rounded-lg border">
@@ -281,8 +288,14 @@ export function InventoryEvaluation({ metrics, cost, recommendations, materials 
                       {pair(id, (x) => x.inventory_turnover, times)}
                       {projection ? (
                         <>
-                          <TableCell className="text-right tabular-nums">{money(num(c?.baseline_ordering_cost))}</TableCell>
-                          <TableCell className="text-right tabular-nums">{money(num(c?.ordering_cost))}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {money(num(c?.baseline_ordering_cost))}
+                            <Need value={c?.baseline_total_requirement} />
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {money(num(c?.ordering_cost))}
+                            <Need value={c?.total_requirement} />
+                          </TableCell>
                           <TableCell className="text-right tabular-nums">{money(num(c?.baseline_holding_cost))}</TableCell>
                           <TableCell className="text-right tabular-nums">{money(num(c?.holding_cost))}</TableCell>
                         </>
