@@ -23,8 +23,10 @@ Per periode t:
              grup yang sama. Yang dijumlahkan hanya material yang diproyeksikan di run ini.
 
 Dua skenario (Keputusan #3): `proposed` — pemakaian = forecast ForecastIQ × BOM;
-`baseline` — pemakaian = planning perusahaan × BOM pada periode yang sama (hanya bila
-planning untuk periode horizon tersedia). Kapasitas melebihi → flag, bukan error (#17).
+`baseline` — pemakaian = planning perusahaan × BOM pada periode yang sama; 7 Des 2026: bila
+planning periode horizon tidak ada (praktis selalu, karena upload wajib `actual`), dipakai planning
+bulan kalender yang sama dari tahun terakhir yang tersedia (`planning_for_horizon`). Produk tanpa
+planning untuk salah satu bulan horizon tetap dilewati. Kapasitas melebihi → flag, bukan error (#17).
 
 Fase 11.17: adjust kapasitas (SS & Buffer) hanya untuk skenario `proposed`; `baseline` memakai
 kebijakan pesan SISTEM (`system_policy_from_rec`). `compute_for_run` menghitung tanpa menyimpan
@@ -54,6 +56,21 @@ class ProjectionRow:
     utilization_opening_pct: float | None
     utilization_ending_pct: float | None
     is_within_capacity: bool | None
+
+
+def planning_for_horizon(planning: dict[date, float], periods: list[date]) -> list[float] | None:
+    """Deret planning existing untuk periode horizon (7 Des 2026). Per periode: planning bulan
+    yang sama (tahun & bulan) bila ada; else planning bulan kalender yang sama dari tahun
+    TERAKHIR sebelumnya yang tersedia (upload wajib `actual`, jadi planning horizon praktis tak
+    pernah ada). Satu bulan horizon tanpa planning di tahun mana pun → None (produk dilewati)."""
+    by_month: dict[tuple[int, int], float] = {(d.year, d.month): float(v) for d, v in planning.items()}
+    series = []
+    for p in periods:
+        years = [y for (y, m) in by_month if m == p.month and y <= p.year]
+        if not years:
+            return None
+        series.append(by_month[(max(years), p.month)])
+    return series
 
 
 def _util(qty: float, capacity: float | None) -> float | None:
@@ -223,8 +240,8 @@ class StockProjectionService:
         return [r for r in rows if scenario is None or r.scenario == scenario]
 
     async def _series(self, run_id: str):
-        """Periode horizon + deret forecast & planning per produk (planning hanya bila
-        tersedia untuk SELURUH periode horizon), + baris BOM."""
+        """Periode horizon + deret forecast & planning per produk (`planning_for_horizon`:
+        bulan sama, fallback bulan sama tahun terakhir), + baris BOM."""
         periods: list[date] = []
         forecast_series: dict[str, list[float]] = {}
         planning_series: dict[str, list[float]] = {}
@@ -244,8 +261,9 @@ class StockProjectionService:
                 for r in await self._demand.list_for_product(pid, getattr(product, "code", None))
                 if r.planning is not None
             }
-            if periods and all(p in planning for p in periods):
-                planning_series[pid] = [planning[p] for p in periods]
+            series = planning_for_horizon(planning, periods) if periods else None
+            if series is not None:
+                planning_series[pid] = series
             for bom in await self._boms.list(pid):
                 bom_lines.append(BomLine(str(bom.product_id), str(bom.material_id), float(bom.qty_per_unit)))
         return periods, forecast_series, planning_series, bom_lines

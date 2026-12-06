@@ -206,7 +206,8 @@ export function InventoryEvaluation({ metrics, cost, recommendations, materials 
       <div className="flex flex-col gap-2">
         <h3 className="font-medium">Ringkasan: existing vs usulan ForecastIQ</h3>
         <p className="text-sm text-muted-foreground">
-          Existing = pemakaian dari planning perusahaan; usulan = pemakaian dari forecast ForecastIQ dengan kebijakan
+          Existing = pemakaian dari planning perusahaan (bulan yang sama tahun terakhir bila planning periode
+          horizon belum ada); usulan = pemakaian dari forecast ForecastIQ dengan kebijakan
           pesan hasil perencanaan (SS, buffer, EOQ, ROP).
         </p>
         {warnings.length > 0 && (

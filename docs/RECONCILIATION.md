@@ -1484,3 +1484,20 @@ master data 0, hanya diambil biaya overhead saja."
   pipeline berhenti di "4. Evaluasi inventory". Tautan dashboard `?step=reorder` → `?step=planning`/`evaluation`;
   `?step=reorder` lama jatuh ke langkah default. Override qty planner tidak lagi bisa diakses dari halaman run.
 - Run yang sudah tersimpan tidak berubah — jalankan ulang perencanaan.
+
+## Skenario Existing Material dari Planning Bulan Sama Tahun Terakhir (7 Des 2026)
+Bug: kolom "Existing (planning)" di langkah "4. Evaluasi usulan inventory" selalu kosong/Rp 0 untuk scope
+material (fulfilment, stockout, turnover, biaya pesan/simpan, shortage), sementara baris produk terisi.
+- **Root cause**: `StockProjectionService._series` hanya membuat skenario `baseline` bila planning tersedia untuk
+  SELURUH periode horizon (Fase 11.6 butir 8). Upload demand mewajibkan `actual`, jadi planning untuk bulan
+  horizon (masa depan) tidak pernah ada → tak ada baris `stock_projections.scenario='baseline'` → tak ada
+  `inventory_metrics` material scope `baseline` → biaya & shortage existing basis proyeksi = 0. Baris produk
+  terisi karena memakai periode HISTORIS (actual vs planning) — basis periode berbeda.
+- **Keputusan (membalik Fase 11.6 butir 8, menunggu konfirmasi user)**: `planning_for_horizon` — per bulan
+  horizon pakai planning bulan itu bila ada, else planning **bulan kalender yang sama dari tahun terakhir** yang
+  tersedia (Jan-2026 ← Jan-2025). Satu bulan horizon tanpa planning di tahun mana pun → produk dilewati (seperti
+  sebelumnya). Pencocokan per (tahun, bulan), jadi tidak peka tanggal awal/akhir bulan.
+- Kebijakan pesan existing tetap kebijakan SISTEM sebelum adjust kapasitas (`system_policy_from_rec`, Fase 11.17)
+  — data kebijakan pesan riil perusahaan belum ada.
+- Hilir (metrik material, cost-summary basis proyeksi, shortage) tidak berubah; membaca skenario `baseline`.
+- Run tersimpan tidak berubah — jalankan ulang perencanaan.

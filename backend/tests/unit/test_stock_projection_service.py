@@ -291,3 +291,48 @@ async def test_konteks_kapasitas_grup():
     group_of, capacity = await svc.capacity_context()
     assert group_of == {"m1": "cap", "m2": None}
     assert capacity == {"cap": 2000.0}
+
+
+# 7 Des 2026 — planning tidak pernah ada untuk periode horizon (upload wajib `actual`), sehingga
+# skenario existing material selalu kosong. Fallback: planning bulan kalender yang sama dari tahun
+# terakhir yang tersedia.
+def test_planning_horizon_fallback_bulan_sama_tahun_terakhir():
+    from app.services.stock_projection_service import planning_for_horizon
+
+    planning = {date(2024, 1, 1): 100.0, date(2025, 1, 1): 110.0, date(2025, 2, 1): 120.0}
+    assert planning_for_horizon(planning, [date(2026, 1, 1), date(2026, 2, 1)]) == [110.0, 120.0]
+
+
+def test_planning_horizon_tanggal_persis_menang_atas_tahun_lalu():
+    from app.services.stock_projection_service import planning_for_horizon
+
+    planning = {date(2025, 1, 1): 110.0, date(2026, 1, 1): 90.0}
+    assert planning_for_horizon(planning, [date(2026, 1, 1)]) == [90.0]
+
+
+def test_planning_horizon_bulan_tak_tersedia_none():
+    from app.services.stock_projection_service import planning_for_horizon
+
+    planning = {date(2025, 1, 1): 110.0}
+    assert planning_for_horizon(planning, [date(2026, 1, 1), date(2026, 2, 1)]) is None
+    assert planning_for_horizon({}, [date(2026, 1, 1)]) is None
+
+
+@pytest.mark.asyncio
+async def test_baseline_dari_planning_historis_bila_horizon_tanpa_planning():
+    # histori 2025 (planning + actual), horizon forecast Nov–Des 2026
+    planning = [
+        SimpleNamespace(period="2025-11-01", planning=600, actual=590),
+        SimpleNamespace(period="2025-12-01", planning=700, actual=710),
+    ]
+    rec = SimpleNamespace(material_id="m1", safety_stock=0, buffer_stock=0, reorder_point=0, eoq_qty=0)
+    svc, _ = _svc(planning=planning, recs=[rec])
+    rows = await svc.generate_for_run(USER, "r1")
+
+    baseline = [r for r in rows if r.scenario == "baseline"]
+    assert [str(r.period) for r in baseline] == ["2026-11-01", "2026-12-01"]  # periode horizon
+    assert [r.usage_qty for r in baseline] == [600, 700]  # planning × BOM (qty 1)
+    # 600 − 700 = −100 ≤ ROP 0 → kebijakan sistem memesan 100 → stok akhir 0, tanpa kekurangan
+    assert [(r.opening_qty, r.order_qty, r.ending_qty, r.shortage_qty) for r in baseline] == [
+        (1200, 0, 600, 0), (600, 100, 0, 0)
+    ]
