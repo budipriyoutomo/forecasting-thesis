@@ -102,12 +102,14 @@ async def test_generate_rekomendasi_per_material_dari_breakdown():
 
 @pytest.mark.asyncio
 async def test_generate_menyertakan_eoq_dan_biaya():
+    # S & H eksplisit dari template — tanpa itu (env CI = 0) EOQ berstatus MISSING_COST (6 Des 2026).
     svc = _service(
         _run(),
         [_result("p1", [10, 12, 11, 9])],
         {"p1": [_bom("p1", "M1", 1)]},
         [_material("M1", "RM-001", moq=500)],
     )
+    svc._cost_templates = FakeCostTemplateRepo(_template(Decimal("750000"), Decimal("25")))
 
     recs = await svc.generate_for_run(USER, "r1", current_stock={"M1": 0})
 
