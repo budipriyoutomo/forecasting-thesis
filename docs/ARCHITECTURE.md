@@ -488,6 +488,8 @@ POST   /api/v1/boms/import   # internal: seed/migrasi via API, tanpa UI (CR v3.5
 POST   /api/v1/uploads                    # upload Forecast/Planning/Actual historis
 GET    /api/v1/uploads/{session_id}       # API-only (CR v3.5 §5.2): FE memakai daftar GET /uploads yang sudah memuat ringkasan sesi
 GET    /api/v1/uploads
+GET    /api/v1/uploads/{session_id}/rows  # detail data demand tersimpan (7 Des 2026): ringkasan sesi + warnings + seluruh baris demand_history
+                                           #   rows[]: product_code, period, forecast_existing, planning, actual, is_registered
 
 POST   /api/v1/forecast/runs              # trigger forecast run (horizon, method opsional)
 GET    /api/v1/forecast/runs                  # daftar SEMUA run (semua user, CR v3.5 §3.4), terbaru dulu (?limit=, maks 200) + `created_by` (nama, fallback email) — 20 Nov 2026; CR v3.6 §1 + n_products, n_completed, n_failed, n_pending_selection, has_planning (ada proyeksi stok)
@@ -630,6 +632,10 @@ Pemakaian endpoint baca di FE (CR v3.5 §5.2/§5.4/§5.6):
 - `GET /external-variables/{id}/values` → dialog "Lihat nilai" per variabel (semua role) dan tab "Nilai per periode"
   di dialog "Ubah"; `PUT /external-variables/{id}/values` menyimpan sel yang diubah/ditambah (21 Nov 2026).
 - `GET /uploads/{session_id}` → API-only.
+- `GET /uploads/{session_id}/rows` → dialog "Detail" per baris Riwayat Upload dan tombol "Lihat seluruh data" di
+  hasil validasi halaman `/forecast/new` (7 Des 2026): status validasi, peringatan, rentang periode, dan seluruh
+  baris demand (penanda "Belum terdaftar" untuk kode yang belum ada di master produk). Guard sama dengan detail
+  sesi: 404 `SESSION_NOT_FOUND`, 403 `AUTH_FORBIDDEN` untuk upload milik user lain.
 - `POST /products|materials|boms/import` → **internal** (seed/migrasi data awal oleh Admin lewat API, tanpa UI):
   tag OpenAPI `internal` + `x-internal: true` (`app/api/openapi.py`), RBAC tetap `master.write`. Input harian lewat form CRUD.
 - Tabel reorder menampilkan kolom "Biaya persediaan" per material dari `total_inventory_cost`, `ordering_cost`,

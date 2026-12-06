@@ -1,18 +1,21 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { DataTable } from "@/components/common/DataTable";
 import { TableSkeleton } from "@/components/common/TableSkeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { UploadDetailDialog } from "@/components/upload/UploadDetailDialog";
 import { formatDate, formatNumber } from "@/lib/format";
 import { useUploadHistory } from "@/hooks/useUploads";
 import type { UploadSessionSummary } from "@/types/upload";
 
 export function UploadHistory() {
   const { data, isPending, isError } = useUploadHistory();
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const columns = useMemo<ColumnDef<UploadSessionSummary>[]>(
     () => [
@@ -49,11 +52,25 @@ export function UploadHistory() {
           </Badge>
         ),
       },
+      {
+        id: "actions",
+        header: "",
+        cell: ({ row }) => (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Detail ${row.original.file_name}`}
+            onClick={() => setOpenId(row.original.session_id)}
+          >
+            Detail
+          </Button>
+        ),
+      },
     ],
     [],
   );
 
-  if (isPending) return <TableSkeleton columns={5} rows={3} />;
+  if (isPending) return <TableSkeleton columns={6} rows={3} />;
   if (isError) {
     return (
       <Alert variant="destructive">
@@ -63,11 +80,14 @@ export function UploadHistory() {
   }
 
   return (
-    <DataTable
-      columns={columns}
-      data={data ?? []}
-      pageSize={5}
-      emptyMessage="Belum ada upload."
-    />
+    <>
+      <DataTable
+        columns={columns}
+        data={data ?? []}
+        pageSize={5}
+        emptyMessage="Belum ada upload."
+      />
+      <UploadDetailDialog sessionId={openId} onClose={() => setOpenId(null)} />
+    </>
   );
 }

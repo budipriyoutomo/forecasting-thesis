@@ -59,6 +59,10 @@ class FakeDemandRepo:
         self.rows.extend(rows)
         return len(rows)
 
+    async def list_by_upload_session(self, session_id):
+        found = [r for r in self.rows if str(r.upload_session_id) == str(session_id)]
+        return sorted(found, key=lambda r: (r.product_code, r.period))
+
 
 class FakeProductRepo:
     def __init__(self, mapping=None):
@@ -243,3 +247,35 @@ async def test_cleanup_tanpa_storage_tetap_tandai_expired():
 
     assert await svc.cleanup_expired(now) == 1
     assert s.status == "expired"
+
+
+# ── Detail data demand per upload (7 Des 2026) ──
+
+
+@pytest.mark.asyncio
+async def test_list_rows_kembalikan_seluruh_baris_demand_sesi_terurut():
+    svc = _service(products_map={"SKU-000": "p-0"})
+    session = await svc.create_from_upload(USER, "a.csv", _csv())
+    await svc.create_from_upload(USER, "b.csv", _csv(n=12, products=2))  # sesi lain tidak ikut
+
+    session_, rows = await svc.list_rows(USER, str(session.id))
+
+    assert session_ is session
+    assert len(rows) == 12
+    assert [(r.product_code, r.period) for r in rows] == sorted((r.product_code, r.period) for r in rows)
+    assert all(str(r.upload_session_id) == str(session.id) for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_list_rows_sesi_tidak_ada_404():
+    svc = _service()
+    with pytest.raises(SessionNotFoundError):
+        await svc.list_rows(USER, "tidak-ada")
+
+
+@pytest.mark.asyncio
+async def test_list_rows_milik_user_lain_403():
+    svc = _service()
+    session = await svc.create_from_upload(OTHER, "b.csv", _csv())
+    with pytest.raises(ForbiddenRoleError):
+        await svc.list_rows(USER, str(session.id))

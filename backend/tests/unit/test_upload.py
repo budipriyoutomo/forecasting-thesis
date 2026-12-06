@@ -154,3 +154,59 @@ async def test_storage_belum_dikonfigurasi_upload_dan_riwayat_tetap_jalan(client
 
     monkeypatch.setattr(deps, "build_s3_client", not_configured)
     assert deps.optional_storage() is None
+
+
+# ── GET /uploads/{id}/rows — detail data demand (7 Des 2026) ──
+
+
+@pytest.mark.asyncio
+async def test_get_upload_rows_happy_path(client, auth_headers, valid_csv_bytes, upload_service):
+    files = {"file": ("consumption.csv", valid_csv_bytes, "text/csv")}
+    created = await client.post("/api/v1/uploads", headers=auth_headers, files=files)
+    session_id = created.json()["data"]["session_id"]
+
+    response = await client.get(f"/api/v1/uploads/{session_id}/rows", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    data = body["data"]
+    assert data["session_id"] == session_id
+    assert data["file_name"] == "consumption.csv"
+    assert data["status"] == "validated"
+    assert isinstance(data["warnings"], list)
+    assert len(data["rows"]) == 12
+    first = data["rows"][0]
+    assert set(first) == {
+        "product_code", "period", "forecast_existing", "planning", "actual", "is_registered",
+    }
+    assert first["product_code"] == "SKU-000"
+    assert first["period"] == "2026-01-01"
+    assert first["actual"] == 11.0
+    assert first["is_registered"] is False  # FakeProductRepo kosong → belum terdaftar
+
+
+@pytest.mark.asyncio
+async def test_get_upload_rows_without_auth(client, upload_service):
+    response = await client.get("/api/v1/uploads/00000000-0000-0000-0000-0000000000ff/rows")
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_get_upload_rows_not_found(client, auth_headers, upload_service):
+    response = await client.get(
+        "/api/v1/uploads/00000000-0000-0000-0000-0000000000ff/rows", headers=auth_headers
+    )
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "SESSION_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_get_upload_rows_milik_user_lain_403(client, auth_headers, valid_csv_bytes, upload_service):
+    other = "00000000-0000-0000-0000-000000000002"
+    session = await upload_service.create_from_upload(other, "x.csv", valid_csv_bytes)
+
+    response = await client.get(f"/api/v1/uploads/{session.id}/rows", headers=auth_headers)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "AUTH_FORBIDDEN"

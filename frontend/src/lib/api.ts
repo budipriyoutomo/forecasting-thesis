@@ -47,7 +47,7 @@ import type {
   WarehouseValidation,
 } from "@/types/warehouse";
 import type { ReorderRecommendation } from "@/types/reorder";
-import type { UploadResponseData, UploadSessionSummary } from "@/types/upload";
+import type { UploadResponseData, UploadRowsData, UploadSessionSummary } from "@/types/upload";
 import { handleSessionExpired } from "@/lib/session";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -564,6 +564,12 @@ export const api = {
 
     list: (token: string): Promise<ApiResponse<UploadSessionSummary[]>> =>
       request<UploadSessionSummary[]>("/api/v1/uploads", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      }),
+
+    rows: (sessionId: string, token: string): Promise<ApiResponse<UploadRowsData>> =>
+      request<UploadRowsData>(`/api/v1/uploads/${sessionId}/rows`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       }),

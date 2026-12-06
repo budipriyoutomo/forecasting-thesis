@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { UploadDetailDialog } from "@/components/upload/UploadDetailDialog";
 import { formatNumber } from "@/lib/format";
 import { useUploadFile } from "@/hooks/useUploads";
 import type { UploadResponseData } from "@/types/upload";
@@ -25,6 +26,7 @@ export function UploadPanel() {
   const upload = useUploadFile();
   const inputRef = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<UploadResponseData | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
 
   const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -65,7 +67,12 @@ export function UploadPanel() {
       {result && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Hasil validasi</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-base">Hasil validasi</CardTitle>
+              <Button variant="outline" size="sm" onClick={() => setDetailOpen(true)}>
+                Lihat seluruh data
+              </Button>
+            </div>
             <CardDescription className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{formatNumber(result.n_rows)} baris</Badge>
               <Badge variant="secondary">
@@ -120,6 +127,11 @@ export function UploadPanel() {
           </CardContent>
         </Card>
       )}
+
+      <UploadDetailDialog
+        sessionId={detailOpen && result ? result.session_id : null}
+        onClose={() => setDetailOpen(false)}
+      />
     </div>
   );
 }

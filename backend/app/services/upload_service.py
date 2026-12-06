@@ -135,6 +135,13 @@ class UploadService:
             raise SessionExpiredError("Upload session sudah kedaluwarsa.")
         return session
 
+    async def list_rows(self, user_id: str, session_id: str) -> tuple[UploadSession, list[DemandHistory]]:
+        """Detail data demand satu upload (7 Des 2026): seluruh baris demand_history
+        sesi itu, terurut product_code lalu period. Guard akses sama dengan get_session."""
+        session = await self.get_session(user_id, session_id)
+        rows = await self._demand.list_by_upload_session(str(session.id))
+        return session, rows
+
     async def cleanup_expired(self, now: datetime | None = None) -> int:
         """Dipakai cron cleanup (docs/ARCHITECTURE.md §7): hapus temp yang expired."""
         now = now or datetime.now(timezone.utc)

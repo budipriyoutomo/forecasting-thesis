@@ -41,6 +41,15 @@ class SqlDemandHistoryRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
+    async def list_by_upload_session(self, session_id: str) -> list[DemandHistory]:
+        """Seluruh baris demand dari satu upload — detail upload (7 Des 2026)."""
+        result = await self._session.execute(
+            select(DemandHistory)
+            .where(DemandHistory.upload_session_id == session_id)
+            .order_by(DemandHistory.product_code, DemandHistory.period)
+        )
+        return list(result.scalars().all())
+
     async def list_for_product(self, product_id: str, product_code: str) -> list[DemandHistory]:
         """Histori demand satu produk — cocokkan lewat id ATAU code (id bisa null,
         pola RECONCILIATION #14). Terurut per periode."""
