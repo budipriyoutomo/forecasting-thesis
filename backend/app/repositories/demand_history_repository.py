@@ -5,6 +5,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.demand_history import DemandHistory
+from app.models.upload_session import UploadSession
+from app.services.demand_rows import DemandRow, latest_per_period
 
 
 class SqlDemandHistoryRepository:
@@ -50,18 +52,21 @@ class SqlDemandHistoryRepository:
         )
         return list(result.scalars().all())
 
-    async def list_for_product(self, product_id: str, product_code: str) -> list[DemandHistory]:
+    async def list_for_product(self, product_id: str, product_code: str) -> list[DemandRow]:
         """Histori demand satu produk — cocokkan lewat id ATAU code (id bisa null,
-        pola RECONCILIATION #14). Terurut per periode."""
+        pola RECONCILIATION #14). SATU baris per periode (7 Des 2026): beberapa upload untuk
+        periode sama → `latest_per_period` (actual upload terbaru, bukan dijumlah). Terurut
+        per periode; hasil bukan objek ORM (baris asli tidak tersentuh)."""
         result = await self._session.execute(
             select(DemandHistory)
+            .join(UploadSession, UploadSession.id == DemandHistory.upload_session_id)
             .where(
                 (DemandHistory.product_id == product_id)
                 | (DemandHistory.product_code == product_code)
             )
-            .order_by(DemandHistory.period)
+            .order_by(UploadSession.created_at, UploadSession.id, DemandHistory.period)
         )
-        return list(result.scalars().all())
+        return latest_per_period(result.scalars().all())
 
     async def coverage_by_product_code(self) -> dict[str, tuple[int, object]]:
         """{product_code: (jumlah periode unik, periode terakhir)} — CR v3.6 §5."""

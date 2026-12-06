@@ -1501,3 +1501,19 @@ material (fulfilment, stockout, turnover, biaya pesan/simpan, shortage), sementa
   — data kebijakan pesan riil perusahaan belum ada.
 - Hilir (metrik material, cost-summary basis proyeksi, shortage) tidak berubah; membaca skenario `baseline`.
 - Run tersimpan tidak berubah — jalankan ulang perencanaan.
+
+## Histori Demand Satu Baris per Periode — Upload Terbaru (7 Des 2026, pilihan A user)
+Temuan dari run a2319333 (VPS): tiap produk YD01–YD07 ter-link ke **3 upload** untuk periode yang sama
+(1 upload kode KBY via `product_id` berisi planning, 2 upload kode YD identik tanpa planning).
+`list_for_product` (cocok id ATAU code) mengembalikan semua baris dan `to_period_series` **menjumlah**
+actual per bulan → histori, forecast, kebutuhan material & biaya usulan menggelembung 2–3×, sedangkan
+existing (hanya baris KBY yang punya planning) 1× — perbandingan existing vs usulan tidak sebanding.
+- **Keputusan**: `list_for_product` mengembalikan SATU baris per periode (`app/services/demand_rows.py`,
+  `latest_per_period`), urut `upload_sessions.created_at`: **actual = upload terbaru**; `planning` &
+  `forecast_existing` = upload terbaru yang mengisi kolom itu (upload tanpa planning tidak menghapus
+  planning upload lama).
+- Berlaku untuk semua pembaca histori per produk: training forecast, metrik produk, proyeksi stok
+  (planning existing), cost-summary basis "eoq".
+- Baris `demand_history` tidak diubah/dihapus (AGENTS.md §6) — hasil berupa objek baru (`DemandRow`).
+  Detail per upload (`list_by_upload_session`) tetap menampilkan baris mentah.
+- Run lama yang dilatih dari histori dobel **tidak** dihitung ulang otomatis — buat forecast run baru.
