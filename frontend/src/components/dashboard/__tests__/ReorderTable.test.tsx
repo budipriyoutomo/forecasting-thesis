@@ -61,7 +61,7 @@ describe("ReorderTable — Fase 11 (buffer, EOQ, status data)", () => {
     );
     // CR v3.6 §6 — Buffer & EOQ pindah ke Rincian (kolom bisa ditampilkan lewat menu Kolom)
     expect(screen.queryByRole("columnheader", { name: /buffer/i })).toBeNull();
-    expect(screen.getByText(/harga material belum diisi/i)).toBeDefined(); // di kolom Status
+    expect(screen.getByText(/harga beli belum diisi/i)).toBeDefined(); // di kolom Status
     expect(screen.getAllByText(/stok erp/i).length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: "Rincian m1" }));
     const dialog = await screen.findByRole("dialog");

@@ -79,8 +79,12 @@ export function deriveRunSteps({ run, hasPlanning }: { run: RunCounts; hasPlanni
         lockedReason: "Jalankan perencanaan dulu (langkah 3) untuk menghitung reorder & kapasitas gudang.",
       };
 
-  return [forecast, select, planning, evaluation, reorder];
+  return [forecast, select, planning, evaluation, reorder].filter((s) => !HIDDEN_STEPS.includes(s.key));
 }
+
+// 6 Des 2026 (keputusan user): pipeline run berhenti di "4. Evaluasi inventory" — langkah
+// "Reorder & gudang" disembunyikan (kodenya tetap; hapus dari daftar ini untuk menampilkannya lagi).
+export const HIDDEN_STEPS: RunStepKey[] = ["reorder"];
 
 /** Langkah yang dibuka saat halaman dimuat: langkah pertama yang perlu tindakan, atau
  * langkah terakhir bila semua selesai. */

@@ -6,7 +6,7 @@
   biaya simpan = Σ stok akhir per periode (dus) × tarif H (Rp/dus/bulan)
                  tarif H = (overhead + perawatan + depresiasi aset) / bulan ÷ kapasitas gudang (dus)
                  = "Saran H" di ringkasan template biaya aktif.
-Hanya cost-summary (Evaluasi & dashboard); EOQ tetap memakai S/H/i manual template.
+6 Des 2026: reorder (tab 4) memakai rumus yang sama (`requirement_costs`); S/H/i manual tidak dipakai.
 Angka diverifikasi manual (AGENTS.md §3).
 """
 from decimal import Decimal

@@ -1455,3 +1455,32 @@ semua kandidat n berbiaya 0 → n = 1 terpilih → EOQ = seluruh kebutuhan.
 - Test lama yang memakai H = 0 untuk memaksa n = 1 diganti H > 0 dengan hitungan manual.
 - Run yang sudah tersimpan tidak berubah — perencanaan run harus dijalankan ulang setelah template diisi.
 
+## Biaya Inventory dari Rumus Kebutuhan, EOQ Tidak Dihitung; Langkah Reorder Disembunyikan (7 Des 2026)
+
+**Masalah (laporan user).** CR biaya pesan (1 Des 2026: biaya pembelian = total kebutuhan × harga beli master,
+total kebutuhan = MRP + SS + B) baru dipakai di Evaluasi inventory; tab "4. EOQ & kebijakan" masih membaca S/H/i
+isian manual template biaya. User: "untuk biaya pesan, biaya simpan, i% per tahun gunakan rumus itu; jika harga di
+master data 0, hanya diambil biaya overhead saja."
+
+**Keputusan user (dikonfirmasi lewat pertanyaan, 7 Des 2026):**
+- Isian manual S/H/i template **tidak dipakai** lagi di perhitungan mana pun. Per material (`requirement_costs`):
+  - biaya pesan = (Σ MRP + SS + B) × harga beli master material; harga 0/kosong → 0 dan TIC = biaya simpan saja.
+  - H = tarif overhead gudang = "Saran H" template aktif (overhead + perawatan + depresiasi ÷ kapasitas dus)
+    ÷ pcs per dus grup material (`app/services/holding_rate.py`, dipakai bersama `CostService`).
+  - biaya simpan = stok akhir per periode × H × bulan/periode × jumlah periode; qty pesan = kebutuhan periode
+    (order-up-to), sehingga stok akhir = SS + B. *(Asumsi assistant — bisa dikoreksi.)*
+  - i (%) per tahun = biaya simpan setahun ÷ biaya pesan × 100 (harga 0 → tidak terdefinisi).
+- **EOQ tidak dihitung** (opsi "qty = total kebutuhan"): EOQ klasik dengan S = nilai pembelian membuat C saling
+  menghilangkan dan qty tidak bermakna. `eoq_qty`/`eoq_raw_qty`/`eoq_method`/`ordering_cost_per_order` = NULL,
+  `order_qty_policy_used = order_up_to`; metode EOQ & kebijakan "eoq" di Pengaturan Forecast diabaikan.
+  Fungsi EOQ murni (`compute_eoq`, `choose_eoq`) tetap ada.
+- Status: `MISSING_UNIT_PRICE` = harga 0 (TIC = overhead); `MISSING_COST` = tarif overhead tak tersedia (tanpa
+  template aktif / item overhead / kapasitas grup / pcs per dus) → biaya simpan NULL, TIC = biaya pesan.
+- Baseline cost-summary basis "eoq" (run tanpa proyeksi) memakai rumus yang sama dengan SS/B sistem. Basis
+  "projection" (Evaluasi) tidak berubah.
+- Tab rincian perencanaan "4. EOQ & kebijakan" → "4. Biaya & kebijakan"; teks UI template biaya diperbarui (S/H/i
+  manual ditandai tidak dipakai; kolom DB tetap, aturan migrasi additive).
+- Langkah run "Reorder & gudang" **disembunyikan** (`HIDDEN_STEPS` di `frontend/src/lib/runSteps.ts`; kode tetap):
+  pipeline berhenti di "4. Evaluasi inventory". Tautan dashboard `?step=reorder` → `?step=planning`/`evaluation`;
+  `?step=reorder` lama jatuh ke langkah default. Override qty planner tidak lagi bisa diakses dari halaman run.
+- Run yang sudah tersimpan tidak berubah — jalankan ulang perencanaan.

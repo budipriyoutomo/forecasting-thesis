@@ -15,8 +15,9 @@ import { formatMoney, formatNumber } from "@/lib/format";
 import type { CostTemplate, CostTemplateSummary } from "@/types/costTemplate";
 import type { Material } from "@/types/material";
 
-// Ringkasan satu template (Fase 10): komponen biaya per bulan, saran H (referensi —
-// EOQ tetap memakai H manual), dan biaya pembelian dari harga master material.
+// Ringkasan satu template (Fase 10): komponen biaya per bulan, saran H, dan biaya pembelian dari
+// harga master material. 6 Des 2026: saran H (overhead ÷ kapasitas) = tarif biaya simpan yang DIPAKAI
+// perencanaan & evaluasi inventory; isian manual S/H/i tidak dipakai lagi.
 export function CostTemplateSummaryPanel({
   template,
   summary,
@@ -50,7 +51,7 @@ export function CostTemplateSummaryPanel({
           <StatTile
             label="Saran H / dus / bulan"
             value={formatMoney(summary.suggested_holding_cost, 2)}
-            hint={`${formatMoney(summary.holding_cost, 2)} dipakai EOQ`}
+            hint="Dipakai sebagai tarif biaya simpan perencanaan & evaluasi inventory"
           />
         ) : (
           <StatTile
@@ -72,11 +73,9 @@ export function CostTemplateSummaryPanel({
           label="Saran i (%) / tahun"
           value={summary.suggested_holding_rate_pct != null ? `${Number(summary.suggested_holding_rate_pct).toFixed(2)}%` : "—"}
           hint={
-            template.holding_cost_rate_pct != null
-              ? `${Number(template.holding_cost_rate_pct).toFixed(2)}% dipakai EOQ klasik`
-              : summary.suggested_holding_rate_pct == null
-                ? "Upload stok ERP & isi harga material agar saran i bisa dihitung."
-                : "Isi i (%) di template agar EOQ klasik dipakai."
+            summary.suggested_holding_rate_pct == null
+              ? "Upload stok ERP & isi harga material agar saran i bisa dihitung."
+              : "Referensi — i (%) per material dihitung di perencanaan (biaya simpan ÷ biaya pembelian)."
           }
         />
       </div>

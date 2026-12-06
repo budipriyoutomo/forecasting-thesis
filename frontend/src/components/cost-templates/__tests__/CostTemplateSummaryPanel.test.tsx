@@ -12,12 +12,13 @@ const MATERIALS: Material[] = [
 ];
 
 describe("CostTemplateSummaryPanel", () => {
-  it("menampilkan depresiasi, overhead, saran H, dan H yang dipakai EOQ", () => {
+  it("menampilkan depresiasi, overhead, dan saran H sebagai tarif biaya simpan yang dipakai (6 Des 2026)", () => {
     render(<CostTemplateSummaryPanel template={TEMPLATE} summary={SUMMARY} materials={MATERIALS} />);
     expect(screen.getByText("Rp 7.500.000")).toBeDefined();
     expect(screen.getByText("Rp 3.000.000")).toBeDefined();
     expect(screen.getByText("Rp 525")).toBeDefined(); // saran H
-    expect(screen.getByText(/rp 800 dipakai eoq/i)).toBeDefined();
+    expect(screen.getByText(/tarif biaya simpan perencanaan/i)).toBeDefined();
+    expect(screen.queryByText(/dipakai eoq/i)).toBeNull(); // H manual tidak dipakai lagi
   });
 
   it("saran H tidak tersedia bila kapasitas gudang belum diisi", () => {
@@ -48,6 +49,7 @@ describe("CostTemplateSummaryPanel", () => {
     );
     expect(screen.getByText(/saran i \(%\)/i)).toBeDefined();
     expect(screen.getByText("20.00%")).toBeDefined();
-    expect(screen.getByText(/18\.00% dipakai eoq/i)).toBeDefined();
+    expect(screen.queryByText(/18\.00%/)).toBeNull(); // i manual template tidak dipakai lagi
+    expect(screen.getByText(/biaya simpan ÷ biaya pembelian/i)).toBeDefined();
   });
 });

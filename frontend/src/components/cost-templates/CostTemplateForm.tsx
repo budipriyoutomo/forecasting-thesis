@@ -343,19 +343,19 @@ export function CostTemplateForm({
             control={form.control}
             name="ordering_cost"
             label="Biaya pesan / pesanan (S, Rp)"
-            description="Dipakai EOQ bila template aktif."
+            description="Tidak dipakai perhitungan sejak 6 Des 2026 — biaya pesan = total kebutuhan × harga beli master."
           />
           <NumberField
             control={form.control}
             name="holding_cost"
             label="Biaya simpan / unit / bulan (H, Rp)"
-            description="Isian manual — lihat saran H di ringkasan."
+            description="Tidak dipakai perhitungan — biaya simpan memakai saran H (overhead ÷ kapasitas)."
           />
           <NumberField
             control={form.control}
             name="holding_cost_rate_pct"
-            label="i (%) per tahun — EOQ klasik"
-            description="Untuk EOQ klasik √(2AS/iC) — lihat saran i (%) di ringkasan."
+            label="i (%) per tahun"
+            description="Tidak dipakai perhitungan — i (%) per material dihitung dari biaya simpan ÷ biaya pembelian."
           />
         </div>
 

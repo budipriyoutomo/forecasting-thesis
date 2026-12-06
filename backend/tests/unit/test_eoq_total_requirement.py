@@ -2,8 +2,11 @@
 23 Nov 2026 (keputusan user) — EOQ dihitung dari TOTAL KEBUTUHAN material = MRP + SS + buffer
 (bukan MRP saja), dan kebijakan qty pesan default = kelipatan EOQ. SS + B dibagi rata ke tiap
 periode horizon supaya Σ deret EOQ = total kebutuhan (tab "3. Total kebutuhan").
+
+6 Des 2026 (keputusan user): EOQ tidak dihitung lagi — biaya dari rumus kebutuhan
+(`requirement_costs`, test_requirement_cost.py); qty pesan = order-up-to. Total kebutuhan tetap
+dasar A (kebutuhan tahunan) & biaya pesan, usulan maupun baseline.
 """
-import math
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -13,7 +16,6 @@ from app.services.cost_service import CostService
 from app.services.reorder_service import (
     DEFAULT_ORDER_QTY_POLICY,
     ReorderService,
-    compute_eoq,
     eoq_requirement_series,
 )
 from tests.unit.test_cost_service import (
@@ -22,7 +24,6 @@ from tests.unit.test_cost_service import (
     FakeDemandRepo,
     FakeForecastRepo as CostForecastRepo,
     FakeMaterialRepo as CostMaterialRepo,
-    FakePlanningSettings as CostSettings,
     FakeProductRepo,
     FakeReorderRepo as CostReorderRepo,
     _demand_row,
@@ -38,10 +39,8 @@ from tests.unit.test_reorder_service import (
     FakeUsage,
     _bom,
     _dated_result,
-    _material,
     _priced,
     _run,
-    _template,
     _tpl_rate,
 )
 
@@ -58,20 +57,7 @@ def test_default_kebijakan_qty_pesan_eoq():
 
 
 @pytest.mark.asyncio
-async def test_tanpa_settings_kebijakan_eoq():
-    svc = ReorderService(
-        reorder_repo=FakeReorderRepo(),
-        forecast_repo=FakeForecastRepo(_run(), [_dated_result("p1", [900, 1000, 1100])]),
-        boms=FakeBomRepo({"p1": [_bom("p1", "M1", 1)]}),
-        materials=FakeMaterialRepo([_material("M1", "CAP", lead=7)]),
-        cost_templates=FakeCostTemplateRepo(_template(Decimal("250000"), Decimal("10"))),
-    )
-    r = (await svc.generate_for_run(USER, "r1", current_stock={"M1": 0}))[0]
-    assert r.order_qty_policy_used == "eoq"
-
-
-@pytest.mark.asyncio
-async def test_eoq_klasik_dari_total_kebutuhan():
+async def test_kebutuhan_tahunan_dan_biaya_pesan_dari_total_kebutuhan():
     m1 = _priced("M1", "CAP", Decimal("1500"))
     m1.manual_safety_stock = Decimal("300")
     svc = ReorderService(
@@ -86,26 +72,10 @@ async def test_eoq_klasik_dari_total_kebutuhan():
     r = (await svc.generate_for_run(USER, "r1", current_stock={"M1": 0}))[0]
 
     a = (3000 + 300 + 50) / 3 * 12  # total kebutuhan rata-rata per bulan × 12 = 13.400
-    q = math.sqrt(2 * a * 250_000 / (0.20 * 1_500))
     assert float(r.annual_demand) == pytest.approx(a)
-    assert float(r.eoq_raw_qty) == pytest.approx(q, abs=1e-3)
+    assert float(r.ordering_cost) == pytest.approx(3350 * 1500)  # total kebutuhan × harga beli
+    assert r.eoq_raw_qty is None  # EOQ tidak dihitung
     assert float(r.mu_period) == pytest.approx(1000)  # SS/ROP tetap dari MRP
-
-
-@pytest.mark.asyncio
-async def test_eoq_dinamis_dari_total_kebutuhan():
-    svc = ReorderService(
-        reorder_repo=FakeReorderRepo(),
-        forecast_repo=FakeForecastRepo(_run(), [_dated_result("p1", [900, 1000, 1100])]),
-        boms=FakeBomRepo({"p1": [_bom("p1", "M1", 1)]}),
-        materials=FakeMaterialRepo([_material("M1", "CAP", lead=7, manual_ss=Decimal("300"))]),
-        cost_templates=FakeCostTemplateRepo(_template(Decimal("250000"), Decimal("10"))),
-        settings=FakePlanningSettings("dynamic"),
-    )
-    r = (await svc.generate_for_run(USER, "r1", current_stock={"M1": 0}))[0]
-    expected = compute_eoq(eoq_requirement_series([900, 1000, 1100], 300, 0), 250_000, 10)
-    assert float(r.eoq_raw_qty) == pytest.approx(float(expected.eoq_qty), abs=1e-3)
-    assert float(r.total_inventory_cost) == pytest.approx(float(expected.total_cost), abs=1e-2)
 
 
 @pytest.mark.asyncio
@@ -125,9 +95,9 @@ async def test_baseline_tic_ikut_ss_dan_buffer_sistem():
         products=FakeProductRepo([SimpleNamespace(id="P1", code="SKU1")]),
         cost_templates=CostTemplateRepo(tpl),
         materials=CostMaterialRepo([SimpleNamespace(id="M1", unit_price=Decimal("1500"))]),
-        settings=CostSettings("classic"),
     )
     summary = await svc.get_cost_summary(USER, "r1")
-    a = (3000 + 300 + 60) / 3 * 12
-    q = math.sqrt(2 * a * 250_000 / (0.2 * 1500))
-    assert float(summary.baseline_inventory_cost) == pytest.approx(2 * a / q * 250_000, rel=1e-4)
+    # (Σ planning 3.000 + SS sistem 300 + B 60) × Rp1.500; template tanpa overhead → simpan 0
+    assert float(summary.baseline_ordering_cost) == pytest.approx(3360 * 1500)
+    assert float(summary.baseline_holding_cost) == 0
+    assert float(summary.baseline_inventory_cost) == pytest.approx(3360 * 1500)

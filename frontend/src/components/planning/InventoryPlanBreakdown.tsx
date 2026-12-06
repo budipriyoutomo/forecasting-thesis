@@ -14,7 +14,7 @@ import type { StockProjectionRow } from "@/types/planning";
 import type { ReorderRecommendation } from "@/types/reorder";
 
 // 23 Nov 2026 — langkah "3. Perencanaan persediaan": menampilkan PERHITUNGAN tiap tahap alur thesis
-// (White Box tahap 2–4): MRP → SS & buffer → total kebutuhan → EOQ & kebijakan → ROP → kapasitas
+// (White Box tahap 2–4): MRP → SS & buffer → total kebutuhan → biaya & kebijakan → ROP → kapasitas
 // gudang per grup → simulasi stok. Semua angka hasil (SS, B, EOQ, ROP, qty, utilisasi) dibaca dari
 // backend (`reorder_recommendations` & `stock_projections`); di sini hanya penjumlahan/penurunan
 // tampilan (Σ, μ ÷ hari) — rumus ROP & qty pesan tetap hanya di reorder_service (AGENTS.md §11).
@@ -59,7 +59,6 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
   const unit = (id: string) => materialById.get(id)?.unit;
   const mrpTotal = (id: string) => [...(rowsByMaterial.get(id)?.values() ?? [])].reduce((s, r) => s + r.usage_qty, 0);
   const missingInputs = recommendations.some((r) => r.mu_period == null);
-  const policies = new Set(recommendations.map((r) => r.order_qty_policy_used).filter(Boolean));
   const ropFormulas = new Set(recommendations.map((r) => r.rop_formula_used).filter(Boolean));
 
   return (
@@ -67,7 +66,7 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
       {missingInputs && (
         <Alert variant="warning">
           <AlertDescription>
-            Sebagian rekomendasi dihitung sebelum input perhitungan (μ, σ, Z, lead time, S, H) disimpan — jalankan
+            Sebagian rekomendasi dihitung sebelum input perhitungan (μ, σ, Z, lead time, biaya) disimpan — jalankan
             ulang perencanaan untuk menampilkan rincian perhitungannya.
           </AlertDescription>
         </Alert>
@@ -77,7 +76,7 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
           <TabsTrigger value="mrp">1. MRP</TabsTrigger>
           <TabsTrigger value="ss">2. Safety &amp; buffer stock</TabsTrigger>
           <TabsTrigger value="total">3. Total kebutuhan</TabsTrigger>
-          <TabsTrigger value="eoq">4. EOQ &amp; kebijakan</TabsTrigger>
+          <TabsTrigger value="cost">4. Biaya &amp; kebijakan</TabsTrigger>
           <TabsTrigger value="rop">5. Reorder point (ROP)</TabsTrigger>
           <TabsTrigger value="capacity">6. Kapasitas gudang</TabsTrigger>
           <TabsTrigger value="simulation">7. Simulasi stok</TabsTrigger>
@@ -200,7 +199,9 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
 
         {/* 3. Total kebutuhan material */}
         <TabsContent value="total" className="flex flex-col gap-2">
-          <Formula>Total kebutuhan material = Σ MRP horizon + safety stock + buffer stock — dasar perhitungan EOQ (tab 4).</Formula>
+          <Formula>
+            Total kebutuhan material = Σ MRP horizon + safety stock + buffer stock — dasar biaya pesan & qty pesan (tab 4).
+          </Formula>
           <ScrollTable>
             <TableHeader>
               <TableRow>
@@ -231,14 +232,15 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
           </ScrollTable>
         </TabsContent>
 
-        {/* 4. EOQ & kebijakan inventory */}
-        <TabsContent value="eoq" className="flex flex-col gap-2">
+        {/* 4. Biaya & kebijakan inventory — 6 Des 2026: dari rumus kebutuhan, EOQ tidak dihitung */}
+        <TabsContent value="cost" className="flex flex-col gap-2">
           <Formula>
-            Dasar EOQ = total kebutuhan (MRP + safety stock + buffer stock; SS + B dibagi rata ke tiap periode).
-            EOQ klasik = √(2·A·S ÷ (i·C)), A = rata-rata total kebutuhan per periode × 12. EOQ dinamis = Σ total
-            kebutuhan ÷ n, n = jumlah pesanan dengan total biaya (n·S + Σ stok akhir·H) terkecil; H per periode = H
-            template (per unit per bulan) × bulan per periode. EOQ dipakai = EOQ hitung dibulatkan ke atas ke
-            kelipatan MOQ. Biaya klasik per tahun (i·C tahunan); biaya dinamis atas horizon.
+            Biaya pesan = total kebutuhan (MRP + safety stock + buffer stock) × harga beli material (master data
+            material). Biaya simpan = stok akhir per periode × H × jumlah periode; qty pesan = kebutuhan periode
+            (order-up-to), jadi stok akhir = safety stock + buffer stock. H = biaya gudang per bulan (overhead +
+            perawatan + depresiasi, template biaya aktif) ÷ kapasitas gudang (dus) ÷ pcs per dus. i (%) per tahun =
+            biaya simpan setahun ÷ biaya pesan × 100. TIC = biaya pesan + biaya simpan; harga beli 0 → TIC hanya
+            biaya simpan (overhead).
           </Formula>
           <MissingCostAlert recommendations={recommendations} />
           <PolicySummary recommendations={recommendations} />
@@ -246,16 +248,14 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
             <TableHeader>
               <TableRow>
                 <TableHead>Material</TableHead>
-                <TableHead>Metode</TableHead>
-                <TableHead className={NUM}>Kebutuhan tahunan (A, dari total kebutuhan)</TableHead>
-                <TableHead className={NUM}>Biaya pesan (S)</TableHead>
+                <TableHead className={NUM}>Total kebutuhan</TableHead>
+                <TableHead className={NUM}>Harga beli (C)</TableHead>
+                <TableHead className={NUM}>Biaya pesan</TableHead>
+                <TableHead className={NUM}>Stok akhir / periode (SS + B)</TableHead>
+                <TableHead className={NUM}>H overhead / unit / periode</TableHead>
                 <TableHead className={NUM}>Biaya simpan</TableHead>
-                <TableHead className={NUM}>EOQ hitung</TableHead>
-                <TableHead className={NUM}>MOQ</TableHead>
-                <TableHead className={NUM}>EOQ dipakai</TableHead>
+                <TableHead className={NUM}>i (%) / tahun</TableHead>
                 <TableHead>Kebijakan qty pesan</TableHead>
-                <TableHead className={NUM}>Biaya pesan / thn</TableHead>
-                <TableHead className={NUM}>Biaya simpan / thn</TableHead>
                 <TableHead className={NUM}>TIC</TableHead>
               </TableRow>
             </TableHeader>
@@ -263,26 +263,21 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
               {materialIds.map((id) => {
                 const r = recById.get(id);
                 if (!r) return null;
-                const classic = r.eoq_method === "classic";
+                const ssB = (num(r.safety_stock) ?? 0) + (num(r.buffer_stock) ?? 0);
+                const note = ITEM_STATUS_NOTE[r.item_status ?? ""];
                 return (
                   <TableRow key={id}>
-                    <TableCell className="whitespace-nowrap">{label(id)}</TableCell>
-                    <TableCell>
-                      {classic ? "Klasik" : r.eoq_method === "dynamic" ? "Dinamis" : "—"}
-                      {ITEM_STATUS_NOTE[r.item_status ?? ""] && (
-                        <span className="block text-xs text-muted-foreground">{ITEM_STATUS_NOTE[r.item_status ?? ""]}</span>
-                      )}
+                    <TableCell className="whitespace-nowrap">
+                      {label(id)}
+                      {note && <span className="block text-xs text-muted-foreground">{note}</span>}
                     </TableCell>
-                    <TableCell className={NUM}>{formatNumber(r.annual_demand ?? null)}</TableCell>
-                    <TableCell className={NUM}>{formatMoney(r.ordering_cost_per_order ?? null)}</TableCell>
-                    <TableCell className={NUM}>
-                      {classic
-                        ? `i ${formatPercent(r.holding_rate_used ?? null)} × C ${formatMoney(r.unit_price_used ?? null, 2)}`
-                        : `H ${formatMoney(r.holding_cost_per_unit ?? null, 2)} /unit/periode`}
-                    </TableCell>
-                    <TableCell className={NUM}>{formatNumber(r.eoq_raw_qty ?? null)}</TableCell>
-                    <TableCell className={NUM}>{formatNumber(r.moq_used ?? null)}</TableCell>
-                    <TableCell className={`${NUM} font-medium`}>{formatQty(r.eoq_qty ?? null, unit(id))}</TableCell>
+                    <TableCell className={NUM}>{formatQty(mrpTotal(id) + ssB, unit(id))}</TableCell>
+                    <TableCell className={NUM}>{formatMoney(r.unit_price_used ?? null, 2)}</TableCell>
+                    <TableCell className={NUM}>{formatMoney(r.ordering_cost ?? null)}</TableCell>
+                    <TableCell className={NUM}>{formatNumber(ssB)}</TableCell>
+                    <TableCell className={NUM}>{formatMoney(r.holding_cost_per_unit ?? null, 2)}</TableCell>
+                    <TableCell className={NUM}>{formatMoney(r.holding_cost ?? null)}</TableCell>
+                    <TableCell className={NUM}>{formatPercent(r.holding_rate_used ?? null)}</TableCell>
                     <TableCell className="whitespace-nowrap">
                       {QTY_POLICY_LABEL[r.order_qty_policy_used ?? ""] ?? "—"}
                       {r.order_qty_policy_used === "order_up_to" && (
@@ -291,8 +286,6 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className={NUM}>{formatMoney(r.ordering_cost ?? null)}</TableCell>
-                    <TableCell className={NUM}>{formatMoney(r.holding_cost ?? null)}</TableCell>
                     <TableCell className={`${NUM} font-medium`}>{formatMoney(r.total_inventory_cost ?? null)}</TableCell>
                   </TableRow>
                 );
@@ -380,16 +373,8 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
         <TabsContent value="capacity" className="flex flex-col gap-4">
           <Formula>
             Per grup material per periode: stok akhir = stok awal + kedatangan − pemakaian. Kedatangan = jadwal dari
-            ROP (tahap 5), qty = kebijakan qty pesan (tahap 4). Utilisasi = Σ stok grup ÷ kapasitas grup × 100%.
+            ROP (tahap 5), qty = kebijakan qty pesan (tahap 4, order-up-to). Utilisasi = Σ stok grup ÷ kapasitas grup × 100%.
           </Formula>
-          {policies.has("order_up_to") && (
-            <Alert variant="warning">
-              <AlertDescription>
-                Kebijakan qty pesan yang dipakai adalah order-up-to, bukan kelipatan EOQ. Agar qty pembelian = hasil EOQ,
-                ubah &quot;Kebijakan qty pesan&quot; di Pengaturan Forecast lalu jalankan ulang perencanaan.
-              </AlertDescription>
-            </Alert>
-          )}
           <CapacityByGroup
             periods={periods}
             rowsByMaterial={rowsByMaterial}
@@ -420,21 +405,28 @@ function ScrollTable({ children }: { children: React.ReactNode }) {
   );
 }
 
-// 6 Des 2026 — S atau H (dinamis) / i·C (klasik) = 0/kosong: EOQ & TIC tidak dihitung. Sebutkan
-// komponen yang kosong dari snapshot rekomendasi (S & H per periode yang dipakai run ini).
+// 6 Des 2026 — biaya dari rumus kebutuhan. Tarif simpan overhead tak tersedia (template tanpa item
+// overhead / kapasitas gudang / pcs per dus grup) → biaya simpan tidak dihitung; harga beli 0 →
+// biaya pesan 0 dan TIC hanya biaya simpan overhead.
 function MissingCostAlert({ recommendations }: { recommendations: ReorderRecommendation[] }) {
-  const missing = recommendations.filter((r) => r.item_status === "MISSING_COST");
-  if (missing.length === 0) return null;
-  const zero = (v?: string | null) => v == null || !(Number(v) > 0);
-  const parts: string[] = [];
-  if (missing.some((r) => zero(r.ordering_cost_per_order))) parts.push("S (biaya pesan per pesanan)");
-  if (missing.some((r) => zero(r.holding_cost_per_unit)))
-    parts.push("H (biaya simpan per unit per bulan) — atau i (%) beserta harga material untuk EOQ klasik");
+  const noHolding = recommendations.filter((r) => r.item_status === "MISSING_COST").length;
+  const noPrice = recommendations.filter((r) => r.item_status === "MISSING_UNIT_PRICE").length;
+  if (noHolding === 0 && noPrice === 0) return null;
   return (
     <Alert variant="warning">
-      <AlertDescription>
-        {missing.length} material biaya belum lengkap — EOQ, biaya pesan/simpan, dan TIC tidak dihitung (qty pesan
-        memakai order-up-to). Isi {parts.join(" dan ")} di template biaya aktif, lalu jalankan ulang perencanaan.
+      <AlertDescription className="flex flex-col gap-1">
+        {noHolding > 0 && (
+          <span>
+            {noHolding} material biaya simpan belum lengkap — isi item overhead / perawatan / depresiasi di template
+            biaya aktif dan kapasitas gudang grup material (termasuk pcs per dus), lalu jalankan ulang perencanaan.
+          </span>
+        )}
+        {noPrice > 0 && (
+          <span>
+            {noPrice} material tanpa harga beli di master data material — biaya pesan 0, TIC hanya biaya simpan
+            (overhead).
+          </span>
+        )}
       </AlertDescription>
     </Alert>
   );
@@ -458,8 +450,8 @@ function PolicySummary({ recommendations }: { recommendations: ReorderRecommenda
         <dd>{QTY_POLICY_LABEL[first.order_qty_policy_used ?? ""] ?? "—"}</dd>
       </div>
       <div className="rounded-md border p-2">
-        <dt className="text-xs text-muted-foreground">Biaya pesan per pesanan (S)</dt>
-        <dd className="tabular-nums">{formatMoney(first.ordering_cost_per_order ?? null)}</dd>
+        <dt className="text-xs text-muted-foreground">Sumber biaya</dt>
+        <dd>Harga beli master material · overhead template biaya</dd>
       </div>
     </dl>
   );

@@ -15,6 +15,7 @@ from tests.unit.test_cost_service import (
     FakeBomRepo,
     FakeDemandRepo as CostDemandRepo,
     FakeForecastRepo as CostForecastRepo,
+    FakeMaterialRepo as CostMaterialRepo,
     FakeProductRepo as CostProductRepo,
     FakeReorderRepo,
     _demand_row as _cost_demand_row,
@@ -54,8 +55,9 @@ def _override_cost(run):
         demand_repo=CostDemandRepo({"P1": [_cost_demand_row("SKU1", f"2026-0{i}-01", 10) for i in (1, 2, 3)]}),
         boms=FakeBomRepo({"P1": [SimpleNamespace(product_id="P1", material_id="M1", qty_per_unit=1)]}),
         products=CostProductRepo([SimpleNamespace(id="P1", code="SKU1")]),
-        ordering_cost=100,
-        holding_cost=1000,  # 6 Des 2026: H = 0 → biaya belum lengkap; H besar → pesan tiap periode
+        ordering_cost=100,  # 6 Des 2026: S env diabaikan — biaya pesan = kebutuhan × harga beli
+        holding_cost=1000,
+        materials=CostMaterialRepo([SimpleNamespace(id="M1", unit_price=Decimal("10"))]),
     )
 
 
@@ -81,12 +83,12 @@ async def test_cost_summary_ok(client):
     assert res.status_code == 200
     data = res.json()["data"]
     assert Decimal(data["total_inventory_cost"]) == Decimal("240")
-    assert Decimal(data["baseline_inventory_cost"]) == Decimal("300")  # 3 pesanan × S=100
+    assert Decimal(data["baseline_inventory_cost"]) == Decimal("300")  # planning 30 × Rp10
     assert Decimal(data["savings_pct"]) == Decimal("20")
     # Fase 10.6 — field tambahan (additive)
     assert data["cost_source"] == "env"
     assert data["cost_template_name"] is None
-    assert Decimal(data["purchase_cost"]) == Decimal("0")
+    assert Decimal(data["purchase_cost"]) == Decimal("0")  # forecast_data kosong
     assert data["n_materials_without_price"] == 0
     # 23 Nov 2026 — rincian TIC baseline untuk tab Evaluasi usulan inventory
     assert Decimal(data["baseline_ordering_cost"]) == Decimal("300")

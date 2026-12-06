@@ -56,7 +56,8 @@ export default function DashboardPage() {
   const { data: summary, isPending, isError } = useDashboardSummary();
   const run = summary?.latest_run ?? null;
   const runHref = run ? `/forecast/runs/${run.run_id}` : undefined;
-  const reorderHref = run ? `/forecast/runs/${run.run_id}?step=reorder` : undefined;
+  // 6 Des 2026: langkah Reorder & gudang disembunyikan — EOQ/ROP & kapasitas ada di rincian Perencanaan.
+  const reorderHref = run ? `/forecast/runs/${run.run_id}?step=planning` : undefined;
   const alpha: DashboardMetricScope | undefined = summary?.inventory_metrics?.forecastiq;
 
   return (
@@ -263,7 +264,7 @@ function AttentionList({ summary, runHref }: { summary: DashboardSummary; runHre
     { n: a?.n_failed_products ?? 0, text: "produk gagal di-forecast", href: runHref && `${runHref}?step=forecast` },
     { n: a?.n_missing_cost_data ?? 0, text: "material tanpa harga / holding rate (EOQ dinamis)", href: "/materials" },
     { n: a?.n_shortage_periods ?? 0, text: "periode kekurangan stok di proyeksi", href: runHref && `${runHref}?step=planning` },
-    { n: summary.n_recent_overrides, text: "override planner terbaru", href: runHref && `${runHref}?step=reorder` },
+    { n: summary.n_recent_overrides, text: "override planner terbaru", href: runHref && `${runHref}?step=evaluation` },
   ].filter((i) => i.n > 0);
 
   if (items.length === 0) return <EmptyState message="Tidak ada yang perlu ditindaklanjuti." />;

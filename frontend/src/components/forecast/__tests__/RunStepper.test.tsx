@@ -10,13 +10,14 @@ const steps = deriveRunSteps({
 });
 
 describe("RunStepper", () => {
-  // 5 langkah sebaris baru di xl: di lg (1024px) area konten di samping sidebar hanya ~720px,
-  // sehingga 5 kolom membuat tiap kartu ~136px dan label/hint terpotong-potong.
-  it("5 langkah sebaris hanya mulai xl; lg memakai 3 kolom", () => {
-    render(<RunStepper steps={steps} active="reorder" onChange={() => {}} />);
+  // 4 langkah (6 Des 2026: Reorder & gudang disembunyikan) sebaris baru di xl: di lg (1024px)
+  // area konten di samping sidebar hanya ~720px, sehingga label/hint terpotong.
+  it("4 langkah sebaris hanya mulai xl; di bawahnya 2 kolom", () => {
+    render(<RunStepper steps={steps} active="evaluation" onChange={() => {}} />);
     const list = screen.getByRole("list");
-    expect(list.className).toMatch(/\bxl:grid-cols-5\b/);
-    expect(list.className).toMatch(/\blg:grid-cols-3\b/);
-    expect(list.className).not.toMatch(/\blg:grid-cols-5\b/);
+    expect(list.getElementsByTagName("li")).toHaveLength(4);
+    expect(list.className).toMatch(/\bxl:grid-cols-4\b/);
+    expect(list.className).toMatch(/\bsm:grid-cols-2\b/);
+    expect(list.className).not.toMatch(/\blg:grid-cols-4\b/);
   });
 });

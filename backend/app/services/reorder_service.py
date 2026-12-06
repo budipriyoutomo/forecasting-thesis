@@ -20,6 +20,16 @@ Stok (`stock_projection_service`) sama-sama memakai `compute_rop` / `compute_ord
                     | order_up_to (max(MOQ, ceil(S − current)))
 EOQ dihitung dari total kebutuhan = MRP + SS + B (`eoq_requirement_series`, 23 Nov 2026).
 
+6 Des 2026 (keputusan user): EOQ TIDAK dihitung lagi di `ReorderService` — qty pesan = total
+kebutuhan (kebijakan order-up-to; metode EOQ & kebijakan "eoq" di Pengaturan Forecast diabaikan).
+Biaya per material dari rumus kebutuhan (`requirement_costs`):
+  biaya pesan  = (Σ MRP + SS + B) × harga beli master material (harga 0 → 0, TIC = overhead saja)
+  biaya simpan = (SS + B) × H × bulan/periode × jumlah periode, H = tarif overhead gudang per
+                 unit (`holding_rate`: Saran H template ÷ pcs per dus)
+  i (%)/tahun  = biaya simpan setahun ÷ biaya pesan × 100
+Isian manual S/H/i template tidak dipakai. Fungsi EOQ (`compute_eoq`, `choose_eoq`, …) tetap
+ada sebagai rumus murni thesis.
+
 Fase 11.17 — adjust kapasitas gudang (`capacity_adjustment_service`): SS/Buffer yang berlaku
 untuk (run, material) menimpa nilai sistem SEBELUM `compute_reorder`, sehingga ROP & S ikut
 turun. Nilai sistem disimpan di `safety_stock_system`/`buffer_stock_system`; skenario baseline
@@ -48,11 +58,15 @@ from statistics import NormalDist, median
 
 import numpy as np
 
-from app.config import get_settings
 from app.models.reorder_recommendation import ReorderRecommendation
 from app.services.bom_service import BomLine, breakdown_requirements_series, compute_buffer_qty
 from app.services.capacity_adjustment_service import effective_service_level
-from app.services.cost_template_service import load_cost_params
+from app.services.holding_rate import (
+    holding_per_unit_month,
+    load_holding_rate,
+    load_pcs_per_dus,
+    material_pcs_per_dus,
+)
 from app.utils.exceptions import ForecastRunNotFoundError
 
 
@@ -273,6 +287,52 @@ def choose_eoq(series, days: float, method: str, unit_price, holding_rate_pct, c
     return EoqChoice("dynamic", status, float(dyn.eoq_qty), ordering, holding, float(dyn.total_cost), a, h)
 
 
+@dataclass
+class RequirementCost:
+    """Biaya inventory satu material dari rumus kebutuhan (6 Des 2026). None = tidak dihitung."""
+
+    total_requirement: float  # Σ MRP + SS + B
+    ordering_cost: float  # total kebutuhan × harga beli; harga 0/kosong → 0
+    ending_stock: float  # stok akhir per periode (lot-for-lot) = SS + B
+    holding_cost: float | None
+    total_cost: float | None
+    holding_rate_pct: float | None  # i (%) per tahun = simpan setahun ÷ pembelian × 100
+    holding_cost_per_period: float | None  # H per unit per periode
+    status: str  # COMPLETED | MISSING_UNIT_PRICE | MISSING_COST
+
+
+def requirement_costs(series, safety_stock, buffer, unit_price, holding_per_unit_month, days) -> RequirementCost:
+    """Biaya pesan, simpan, i (%) & TIC dari total kebutuhan (keputusan user 6 Des 2026).
+
+    biaya pesan  = (Σ MRP + SS + B) × harga beli master material (harga 0 → 0: TIC = overhead saja)
+    biaya simpan = (SS + B) × H × bulan/periode × jumlah periode — qty pesan = kebutuhan periode
+                   (lot-for-lot), jadi stok akhir tiap periode = SS + B
+    i (%)        = (biaya simpan ÷ bulan horizon × 12) ÷ biaya pesan × 100
+    Isian manual S/H/i template tidak dipakai; H berasal dari overhead gudang (`holding_rate`).
+    """
+    values = [float(v or 0) for v in series]
+    ending = float(safety_stock or 0) + float(buffer or 0)
+    need = sum(values) + ending
+    has_price = _positive(unit_price)
+    ordering = need * float(unit_price) if has_price else 0.0
+
+    months = months_per_period(days)
+    h = float(holding_per_unit_month) * months if holding_per_unit_month is not None else None
+    holding = ending * h * len(values) if h is not None else None
+
+    rate = None
+    if holding is not None and ordering > 0 and values:
+        rate = holding / (months * len(values)) * 12 / ordering * 100
+
+    if holding is None:
+        status = MISSING_COST
+        total = ordering if has_price else None
+    else:
+        status = "COMPLETED" if has_price else "MISSING_UNIT_PRICE"
+        total = ordering + holding
+    return RequirementCost(need, ordering, ending, holding, total, rate, h, status)
+
+
 def eoq_requirement_series(series, safety_stock, buffer) -> list[float]:
     """Deret kebutuhan untuk EOQ = MRP + SS + B (23 Nov 2026, keputusan user).
 
@@ -446,13 +506,15 @@ class ReorderService:
         stock=None,
         overrides=None,
         adjustments=None,
+        warehouse_configs=None,
     ):
         self._repo = reorder_repo
         self._forecast = forecast_repo
         self._boms = boms
         self._materials = materials
-        # Fase 10: S & H dari template biaya aktif; None/tanpa template aktif → env.
+        # 6 Des 2026: template aktif hanya sumber OVERHEAD gudang (tarif simpan), bukan S/H/i manual.
         self._cost_templates = cost_templates
+        self._warehouse = warehouse_configs  # kapasitas gudang (dus) & pcs per dus grup material
         # Fase 11.1: MaterialUsageService → faktor waste per material untuk buffer stock.
         self._usage = usage
         # Fase 11.4: ForecastSettingsService → service level & metode EOQ (master data, bukan env).
@@ -478,13 +540,14 @@ class ReorderService:
         if adjustments is None:
             adjustments = await self._adjustments.adjustments_by_material(run_id) if self._adjustments else {}
         current_stock = current_stock or {}
-        settings = get_settings()
         service_level = await self._settings.service_level_pct() if self._settings else DEFAULT_SERVICE_LEVEL_PCT
-        eoq_method = await self._settings.eoq_method() if self._settings else DEFAULT_EOQ_METHOD
         rop_formula = await self._settings.rop_formula() if self._settings else DEFAULT_ROP_FORMULA
-        qty_policy = await self._settings.order_qty_policy() if self._settings else DEFAULT_ORDER_QTY_POLICY
+        # 6 Des 2026 (keputusan user): EOQ tidak dihitung — qty pesan = total kebutuhan (order-up-to);
+        # metode EOQ & kebijakan "eoq" di Pengaturan Forecast diabaikan.
+        qty_policy = LEGACY_ORDER_QTY_POLICY
         z = z_from_service_level(service_level)
-        cost = await load_cost_params(self._cost_templates, settings)
+        holding_rate = await load_holding_rate(self._cost_templates, self._warehouse)
+        pcs_by_group = await load_pcs_per_dus(self._warehouse)
 
         # Deret forecast per produk (hanya yang COMPLETED & punya data).
         product_series: dict[str, list[float]] = {}
@@ -547,18 +610,11 @@ class ReorderService:
             sigma_lt = sigma * math.sqrt(float(material.lead_time_days))
             alpha = effective_service_level(ss, sigma_lt)
 
-            # EOQ (23 Nov 2026, keputusan user) dari TOTAL KEBUTUHAN = MRP + SS + B yang berlaku
-            # (setelah adjust kapasitas), dihitung sebelum compute_reorder — kebijakan `eoq`
-            # memakainya sebagai qty pesan (Fase 11.9).
+            # 6 Des 2026 (keputusan user): biaya dari TOTAL KEBUTUHAN = MRP + SS + B yang berlaku —
+            # biaya pesan = kebutuhan × harga beli master; biaya simpan & i (%) dari overhead gudang.
             price = getattr(material, "unit_price", None)
-            eoq_series = eoq_requirement_series(series, ss, buffer_used)
-            eoq = choose_eoq(eoq_series, period_days, eoq_method, price, cost.holding_rate_pct, cost)
-            if eoq.eoq_qty is None:  # MISSING_COST — EOQ/TIC tidak dihitung (6 Des 2026)
-                eoq_qty = None
-            else:
-                raw_qty = math.ceil(round(eoq.eoq_qty, 6)) if eoq.method == "classic" else eoq.eoq_qty
-                eoq_qty = round_to_moq(raw_qty, float(material.moq))
-            ordering_total, holding_total = eoq.ordering_cost, eoq.holding_cost
+            h_month = holding_per_unit_month(holding_rate, material_pcs_per_dus(material, pcs_by_group))
+            rc = requirement_costs(series, ss, buffer_used, price, h_month, period_days)
 
             comp = compute_reorder(
                 mu=mu,
@@ -571,7 +627,6 @@ class ReorderService:
                 buffer=buffer_used,
                 formula=rop_formula,
                 policy=qty_policy,
-                eoq_qty=float(eoq_qty or 0),  # tanpa EOQ → kebijakan eoq fallback order-up-to
             )
 
             recommendations.append(
@@ -584,17 +639,15 @@ class ReorderService:
                     reorder_point=comp.reorder_point,
                     recommended_order_qty=comp.recommended_order_qty,
                     status=comp.status,
-                    eoq_qty=eoq_qty,
-                    ordering_cost=_dec(ordering_total) if ordering_total is not None else None,
-                    holding_cost=_dec(holding_total) if holding_total is not None else None,
-                    total_inventory_cost=(
-                        compute_tic(ordering_total, holding_total) if eoq.total_cost is not None else None
-                    ),
-                    eoq_method=eoq.method,
-                    item_status=eoq.status,
-                    annual_demand=_dec(eoq.annual_demand),
+                    eoq_qty=None,
+                    ordering_cost=_dec(rc.ordering_cost),
+                    holding_cost=_dec(rc.holding_cost) if rc.holding_cost is not None else None,
+                    total_inventory_cost=_dec(rc.total_cost) if rc.total_cost is not None else None,
+                    eoq_method=None,
+                    item_status=rc.status,
+                    annual_demand=_dec(annual_demand(eoq_requirement_series(series, ss, buffer_used), period_days)),
                     unit_price_used=price,
-                    holding_rate_used=cost.holding_rate_pct if eoq.method == "classic" else None,
+                    holding_rate_used=_dec(rc.holding_rate_pct) if rc.holding_rate_pct is not None else None,
                     current_stock_used=_dec(stock_qty),
                     stock_source=stock_source,
                     rop_formula_used=rop_formula,
@@ -616,10 +669,12 @@ class ReorderService:
                     lead_time_days_used=_dec(material.lead_time_days),
                     z_value=_dec(z),
                     service_level_pct_used=_dec(service_level),
-                    eoq_raw_qty=_dec(eoq.eoq_qty) if eoq.eoq_qty is not None else None,
-                    ordering_cost_per_order=_dec(cost.ordering_cost),
-                    # H yang dipakai EOQ dinamis per unit per PERIODE (template = per bulan).
-                    holding_cost_per_unit=_dec(cost.holding_cost * months_per_period(period_days)),
+                    eoq_raw_qty=None,
+                    ordering_cost_per_order=None,  # S per pesanan tidak dipakai lagi (6 Des 2026)
+                    # H overhead per unit per PERIODE (tarif per dus per bulan ÷ pcs per dus × bulan/periode).
+                    holding_cost_per_unit=(
+                        _dec(rc.holding_cost_per_period) if rc.holding_cost_per_period is not None else None
+                    ),
                 )
             )
         return recommendations

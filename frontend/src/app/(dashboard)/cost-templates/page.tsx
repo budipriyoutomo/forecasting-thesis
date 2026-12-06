@@ -64,7 +64,7 @@ export default function CostTemplatesPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Template Biaya"
-        description="Biaya pesan (S) dan biaya simpan (H) untuk EOQ & total biaya persediaan, beserta rincian overhead dan depresiasi aset penyimpanan sebagai dasar menentukan H."
+        description="Rincian overhead, perawatan, dan depresiasi aset penyimpanan — dasar tarif biaya simpan (overhead ÷ kapasitas gudang) untuk perencanaan & evaluasi inventory. Biaya pesan dihitung dari total kebutuhan × harga beli di master material."
         actions={
           canWrite && (
             <Button
@@ -83,7 +83,7 @@ export default function CostTemplatesPage() {
       {templates && !active && (
         <Alert>
           <AlertDescription>
-            Belum ada template aktif — perhitungan EOQ & total biaya memakai biaya default sistem.
+            Belum ada template aktif — biaya simpan (overhead) tidak bisa dihitung; total biaya hanya biaya pesan.
           </AlertDescription>
         </Alert>
       )}
@@ -144,8 +144,8 @@ export default function CostTemplatesPage() {
           <DialogHeader>
             <DialogTitle>{editing ? "Ubah template biaya" : "Tambah template biaya"}</DialogTitle>
             <DialogDescription>
-              Template baru tidak langsung aktif — aktifkan dari tabel agar dipakai perhitungan
-              EOQ.
+              Template baru tidak langsung aktif — aktifkan dari tabel agar overhead-nya dipakai
+              perhitungan biaya simpan.
             </DialogDescription>
           </DialogHeader>
           <CostTemplateForm

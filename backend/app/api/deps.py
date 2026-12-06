@@ -212,6 +212,7 @@ def get_reorder_service(session: AsyncSession = Depends(get_db)) -> ReorderServi
         stock=_stock(session),
         overrides=get_override_service(session),
         adjustments=CapacityAdjustmentReader(SqlCapacityAdjustmentRepository(session)),
+        warehouse_configs=SqlWarehouseConfigRepository(session),
     )
 
 

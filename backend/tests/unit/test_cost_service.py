@@ -80,7 +80,8 @@ class FakeProductRepo:
         return self._by_id.get(str(pid))
 
 
-def _service(run=None, results=None, recs=None, demand=None, boms=None, products=None, S=100, H=0):
+def _service(run=None, results=None, recs=None, demand=None, boms=None, products=None, S=100, H=0,
+             materials=None, template=None, warehouse=None):
     return CostService(
         forecast_repo=FakeForecastRepo(run, results or []),
         reorder_repo=FakeReorderRepo(recs or []),
@@ -89,16 +90,26 @@ def _service(run=None, results=None, recs=None, demand=None, boms=None, products
         products=FakeProductRepo(products or []),
         ordering_cost=S,
         holding_cost=H,
+        materials=FakeMaterialRepo(materials) if materials is not None else None,
+        cost_templates=FakeCostTemplateRepo(template) if template is not None else None,
+        warehouse_configs=FakeWarehouseRepo(warehouse) if warehouse is not None else None,
     )
+
+
+class FakeWarehouseRepo:
+    def __init__(self, configs):
+        self._configs = configs
+
+    async def list(self):
+        return self._configs
 
 
 @pytest.mark.asyncio
 async def test_cost_summary_savings():
     run = SimpleNamespace(id="r1", user_id=USER)
-    # baseline: planning [10,10,10] → material M1 (qty 1), S=100, H=1.000/unit/bulan:
-    #   n = 3 → 3·100 + stok akhir 0 = 300 (n = 1: 100 + (20+10)·1.000 = 30.100) → EOQ cost = 300
-    #   (6 Des 2026: dulu H = 0 → n = 1 → 100; H = 0 kini = biaya belum lengkap)
-    # proposed: rec M1 tic 240 → savings (300−240)/300 = 20%
+    # 6 Des 2026 — baseline dari rumus kebutuhan: planning [10,10,10] → M1 (qty 1), SS = B = 0
+    #   biaya pesan = 30 × Rp10 = 300; tanpa template overhead → simpan 0 → baseline 300
+    #   (S = 100 env diabaikan). proposed: rec M1 tic 240 → savings (300−240)/300 = 20%
     svc = _service(
         run=run,
         results=[SimpleNamespace(product_id="P1", status="COMPLETED", forecast_data=[])],
@@ -106,8 +117,7 @@ async def test_cost_summary_savings():
         demand={"P1": [_demand_row("SKU1", f"2026-0{i}-01", 10) for i in (1, 2, 3)]},
         boms={"P1": [SimpleNamespace(product_id="P1", material_id="M1", qty_per_unit=1)]},
         products=[SimpleNamespace(id="P1", code="SKU1")],
-        S=100,
-        H=1000,
+        materials=[SimpleNamespace(id="M1", unit_price=Decimal("10"))],
     )
     out = await svc.get_cost_summary(USER, "r1")
     assert out.total_inventory_cost == Decimal("240")
@@ -116,8 +126,8 @@ async def test_cost_summary_savings():
 
 
 @pytest.mark.asyncio
-async def test_cost_summary_baseline_biaya_belum_lengkap_tidak_dihitung():
-    # 6 Des 2026: S = 100, H = 0, tanpa i → MISSING_COST → baseline material dilewati (bukan n = 1).
+async def test_cost_summary_baseline_tanpa_harga_dan_overhead_nol():
+    # Harga beli kosong & tanpa template overhead → tidak ada biaya yang bisa dihitung (bukan S env).
     run = SimpleNamespace(id="r1", user_id=USER)
     svc = _service(
         run=run,
@@ -127,7 +137,7 @@ async def test_cost_summary_baseline_biaya_belum_lengkap_tidak_dihitung():
         boms={"P1": [SimpleNamespace(product_id="P1", material_id="M1", qty_per_unit=1)]},
         products=[SimpleNamespace(id="P1", code="SKU1")],
         S=100,
-        H=0,
+        H=1000,
     )
     out = await svc.get_cost_summary(USER, "r1")
     assert out.baseline_inventory_cost == Decimal("0")
@@ -199,20 +209,24 @@ def _service_v10(template=None, materials=None, forecast_values=(10, 10)):
     )
 
 
+_PRICED = [SimpleNamespace(id="M1", unit_price=Decimal("5")), SimpleNamespace(id="M2", unit_price=Decimal("1"))]
+
+
 @pytest.mark.asyncio
-async def test_cost_summary_baseline_pakai_s_template_aktif():
+async def test_cost_summary_s_manual_template_diabaikan():
+    # 6 Des 2026: S/H manual template tidak dipakai. Planning [10,10,10] → M1 (qty 2) 60 × Rp5 = 300,
+    # M2 (qty 1) 30 × Rp1 = 30 → baseline 330; template tanpa overhead → simpan 0.
     tpl = SimpleNamespace(name="Template 2026", ordering_cost=Decimal("100"), holding_cost=Decimal("1000"))
-    out = await _service_v10(template=tpl).get_cost_summary(USER, "r1")
-    # baseline: 2 material × 3 pesanan (H besar → pesan tiap periode) × S=100 = 600
-    assert out.baseline_inventory_cost == Decimal("600")
+    out = await _service_v10(template=tpl, materials=_PRICED).get_cost_summary(USER, "r1")
+    assert out.baseline_inventory_cost == Decimal("330")
     assert out.cost_source == "template"
     assert out.cost_template_name == "Template 2026"
 
 
 @pytest.mark.asyncio
-async def test_cost_summary_tanpa_template_fallback_ke_biaya_default():
-    out = await _service_v10(template=None).get_cost_summary(USER, "r1")
-    assert out.baseline_inventory_cost == Decimal("5994")  # 2 material × 3 pesanan × S=999
+async def test_cost_summary_tanpa_template_s_env_diabaikan():
+    out = await _service_v10(template=None, materials=_PRICED).get_cost_summary(USER, "r1")
+    assert out.baseline_inventory_cost == Decimal("330")  # bukan 2 material × 3 pesanan × S=999
     assert out.cost_source == "env"
     assert out.cost_template_name is None
 
@@ -245,42 +259,6 @@ async def test_cost_summary_tanpa_repo_material_semua_dianggap_tanpa_harga():
     assert out.cost_source == "env"
 
 
-# ── Fase 11.4: baseline memakai metode EOQ yang sama dengan usulan (klasik bila bisa) ──
-
-
-class FakePlanningSettings:
-    def __init__(self, method):
-        self._m = method
-
-    async def eoq_method(self):
-        return self._m
-
-
-@pytest.mark.asyncio
-async def test_baseline_eoq_klasik_tahunan():
-    import math
-
-    tpl = SimpleNamespace(name="T", ordering_cost=Decimal("250000"), holding_cost=Decimal("0"),
-                          holding_cost_rate_pct=Decimal("20"))
-    material = SimpleNamespace(id="M1", unit_price=Decimal("1500"))
-    run = SimpleNamespace(id="r1", user_id=USER)
-    svc = CostService(
-        forecast_repo=FakeForecastRepo(run, [SimpleNamespace(product_id="P1", status="COMPLETED", forecast_data=[])]),
-        reorder_repo=FakeReorderRepo([]),
-        demand_repo=FakeDemandRepo({"P1": [_demand_row("SKU1", f"2026-0{i}-01", v) for i, v in ((1, 900), (2, 1000), (3, 1100))]}),
-        boms=FakeBomRepo({"P1": [SimpleNamespace(product_id="P1", material_id="M1", qty_per_unit=1)]}),
-        products=FakeProductRepo([SimpleNamespace(id="P1", code="SKU1")]),
-        cost_templates=FakeCostTemplateRepo(tpl),
-        materials=FakeMaterialRepo([material]),
-        settings=FakePlanningSettings("classic"),
-    )
-    summary = await svc.get_cost_summary(USER, "r1")
-
-    q = math.sqrt(2 * 12_000 * 250_000 / (0.2 * 1500))  # A planning = 1000/bulan × 12
-    assert float(summary.baseline_inventory_cost) == pytest.approx(2 * 12_000 / q * 250_000, rel=1e-4)
-    assert summary.eoq_method == "classic"
-
-
 @pytest.mark.asyncio
 async def test_cost_summary_shortage_cost_dari_metrik_material():
     class Metrics:
@@ -302,21 +280,29 @@ async def test_cost_summary_shortage_cost_dari_metrik_material():
 
 @pytest.mark.asyncio
 async def test_baseline_dirinci_biaya_pesan_dan_simpan():
-    """23 Nov 2026 — TIC baseline = biaya pesan + biaya simpan (dirinci untuk tab Evaluasi).
-    Planning [10,10,10], S=100, H=1 → EOQ dinamis: n=1 → 100 + (20+10+0)·1 = 130;
-    n=2 → 200 + ...; n=1 minimum. Pesan 100, simpan 30."""
+    """6 Des 2026 — baseline = biaya pesan + biaya simpan dari rumus kebutuhan (dirinci di tab Evaluasi).
+    Planning [10,10,10], SS sistem 5 + B 5, harga Rp10 → pesan (30 + 10) × 10 = 400.
+    Overhead Rp1.000.000/bln ÷ 500 dus = Rp2.000/dus; Cap 100 pcs/dus → H = Rp20/unit/bln →
+    simpan = stok akhir (SS + B) 10 × 20 × 3 bulan = 600."""
+    rec = _rec("M1", 80, 0, 80)
+    rec.safety_stock, rec.buffer_stock = Decimal("5"), Decimal("5")
+    overhead = SimpleNamespace(item_type="OVERHEAD", monthly_amount=Decimal("1000000"), qty=Decimal(1),
+                               period_basis="monthly", purchase_price=None, salvage_value=None, useful_life_months=None)
+    group = SimpleNamespace(item_type="material_group", material_group="Cap", capacity_mode="DUS",
+                            dus_qty=Decimal("500"), pallet_qty=Decimal(0), dus_per_pallet=None, pcs_per_dus=Decimal("100"))
     svc = _service(
         run=SimpleNamespace(id="r1", user_id=USER),
         results=[SimpleNamespace(product_id="P1", status="COMPLETED", forecast_data=[])],
-        recs=[_rec("M1", 80, 0, 80)],
+        recs=[rec],
         demand={"P1": [_demand_row("SKU1", f"2026-0{i}-01", 10) for i in (1, 2, 3)]},
         boms={"P1": [SimpleNamespace(product_id="P1", material_id="M1", qty_per_unit=1)]},
         products=[SimpleNamespace(id="P1", code="SKU1")],
-        S=100,
-        H=1,
+        materials=[SimpleNamespace(id="M1", unit_price=Decimal("10"), category="Cap", unit="PCS")],
+        template=SimpleNamespace(name="T", ordering_cost=Decimal("0"), holding_cost=Decimal("0"), items=[overhead]),
+        warehouse=[group],
     )
     out = await svc.get_cost_summary(USER, "r1")
-    assert out.baseline_ordering_cost == Decimal("100")
-    assert out.baseline_holding_cost == Decimal("30")
+    assert out.baseline_ordering_cost == Decimal("400")
+    assert out.baseline_holding_cost == Decimal("600")
     assert out.baseline_inventory_cost == out.baseline_ordering_cost + out.baseline_holding_cost
 

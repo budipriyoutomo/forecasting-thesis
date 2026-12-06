@@ -73,7 +73,7 @@ export function CostTemplatesTable({
                   </Button>
                 }
                 title={`Aktifkan ${row.original.name}?`}
-                description="Biaya pesan (S) dan biaya simpan (H) template ini akan dipakai untuk perhitungan reorder/EOQ & total biaya berikutnya, menggantikan template yang aktif sekarang."
+                description="Overhead template ini akan dipakai sebagai tarif biaya simpan untuk perencanaan & total biaya berikutnya, menggantikan template yang aktif sekarang."
                 confirmLabel="Ya, aktifkan"
                 onConfirm={() => onActivate(row.original)}
               />
@@ -86,7 +86,7 @@ export function CostTemplatesTable({
                   </Button>
                 }
                 title={`Nonaktifkan ${row.original.name}?`}
-                description="Setelah dinonaktifkan tidak ada template aktif — perhitungan reorder/EOQ & total biaya berikutnya memakai biaya default sistem sampai template lain diaktifkan. Template tidak dihapus."
+                description="Setelah dinonaktifkan tidak ada template aktif — biaya simpan (overhead) tidak dihitung pada perencanaan berikutnya sampai template lain diaktifkan. Template tidak dihapus."
                 confirmLabel="Ya, nonaktifkan"
                 onConfirm={() => onDeactivate(row.original)}
               />
@@ -106,7 +106,7 @@ export function CostTemplatesTable({
                 title={`Hapus template ${row.original.name}?`}
                 description={
                   row.original.is_active
-                    ? "Template ini sedang aktif. Setelah dihapus, perhitungan EOQ kembali memakai biaya default sistem sampai template lain diaktifkan."
+                    ? "Template ini sedang aktif. Setelah dihapus, biaya simpan (overhead) tidak dihitung sampai template lain diaktifkan."
                     : "Template beserta seluruh item biayanya dihapus. Tindakan ini tidak bisa dibatalkan."
                 }
                 confirmLabel="Ya, hapus"
@@ -126,7 +126,7 @@ export function CostTemplatesTable({
       data={templates}
       searchColumn="name"
       searchPlaceholder="Cari template…"
-      emptyMessage="Belum ada template biaya. Tanpa template aktif, EOQ memakai biaya default sistem."
+      emptyMessage="Belum ada template biaya. Tanpa template aktif, biaya simpan (overhead) tidak dihitung."
     />
   );
 }

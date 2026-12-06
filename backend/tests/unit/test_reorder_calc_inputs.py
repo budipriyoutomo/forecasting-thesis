@@ -55,13 +55,13 @@ async def test_input_ss_dan_rop_disimpan():
 
 
 @pytest.mark.asyncio
-async def test_input_eoq_klasik_disimpan_sebelum_pembulatan_moq():
-    values = [900, 1000, 1100]  # A = 12.000
+async def test_input_biaya_tanpa_eoq_dan_s_per_pesanan():
+    # 6 Des 2026: EOQ & S per pesanan tidak dihitung; i (%) dari overhead, bukan isian template.
     m1 = _priced("M1", "CAP", Decimal("1500"))
     m1.moq = 5000
     svc = ReorderService(
         reorder_repo=FakeReorderRepo(),
-        forecast_repo=FakeForecastRepo(_run(), [_dated_result("p1", values)]),
+        forecast_repo=FakeForecastRepo(_run(), [_dated_result("p1", [900, 1000, 1100])]),
         boms=FakeBomRepo({"p1": [_bom("p1", "M1", 1)]}),
         materials=FakeMaterialRepo([m1]),
         cost_templates=FakeCostTemplateRepo(_tpl_rate(Decimal("250000"), Decimal("10"), Decimal("20"))),
@@ -69,12 +69,12 @@ async def test_input_eoq_klasik_disimpan_sebelum_pembulatan_moq():
     )
     r = (await svc.generate_for_run(USER, "r1", current_stock={"M1": 0}))[0]
 
-    a = (3000 + float(r.safety_stock) + float(r.buffer_stock)) / 3 * 12  # total kebutuhan (23 Nov 2026)
-    q = math.sqrt(2 * a * 250_000 / (0.20 * 1_500))
-    assert float(r.eoq_raw_qty) == pytest.approx(q, abs=1e-3)
-    assert float(r.eoq_qty) == 5000  # dibulatkan ke kelipatan MOQ
-    assert float(r.ordering_cost_per_order) == 250_000
-    assert float(r.holding_cost_per_unit) == 10
+    assert r.eoq_raw_qty is None and r.eoq_qty is None
+    assert r.ordering_cost_per_order is None
+    assert r.holding_cost_per_unit is None  # tanpa kapasitas gudang → tarif overhead tak tersedia
+    assert r.holding_rate_used is None  # bukan 20 % isian template
+    need = 3000 + float(r.safety_stock) + float(r.buffer_stock)
+    assert float(r.ordering_cost) == pytest.approx(need * 1500, abs=1)
 
 
 def test_out_menyertakan_input_perhitungan():

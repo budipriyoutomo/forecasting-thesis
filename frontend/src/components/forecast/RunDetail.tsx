@@ -67,7 +67,8 @@ function syncViewParam(view: ForecastView) {
 
 // CR v3.6 §1/§4 — detail satu forecast run, bisa dibuka ulang (refresh/pindah menu) karena
 // seluruhnya dirender dari query (useForecastRun, proyeksi, reorder, biaya), BUKAN dari state
-// mutation. Alur = stepper: Forecast → Metode terbaik → Perencanaan → Evaluasi inventory → Reorder & gudang
+// mutation. Alur = stepper: Forecast → Metode terbaik → Perencanaan → Evaluasi inventory (Reorder & gudang
+// disembunyikan sejak 6 Des 2026 — lihat HIDDEN_STEPS di runSteps.ts)
 // (langkah Evaluasi disisipkan 23 Nov 2026; biaya & kinerja inventory dipindah ke sana dari langkah Reorder).
 // 23 Nov 2026: langkah 2 = metode terbaik pilihan sistem (bisa diganti planner); run Fase 11.15
 // yang masih PENDING_SELECTION tetap harus dipilih manual.
@@ -105,7 +106,7 @@ export function RunDetail({
   const selectAll = useSelectForecastMethodForRun(runId);
   const [choosing, setChoosing] = useState<{ resultId: string | null; method: string; label: string } | null>(null);
   const [overriding, setOverriding] = useState<{ rec: ReorderRecommendation; label: string } | null>(null);
-  // Tautan dashboard bisa membuka langkah tertentu (?step=reorder); default = langkah yang perlu tindakan.
+  // Tautan dashboard bisa membuka langkah tertentu (?step=planning); default = langkah yang perlu tindakan.
   const [active, setActive] = useState<RunStepKey | null>(initialStep ?? null);
   const [view, setView] = useState<ForecastView>(initialView ?? "method");
   const changeView = (value: string) => {
@@ -132,7 +133,8 @@ export function RunDetail({
   const { run } = data;
   const listItem = runs.data?.find((r) => r.run_id === runId);
   const steps = deriveRunSteps({ run, hasPlanning });
-  const current = active ?? defaultStep(steps);
+  // Langkah tersembunyi (mis. ?step=reorder dari tautan lama) → jatuh ke langkah default.
+  const current = active && steps.some((s) => s.key === active) ? active : defaultStep(steps);
   const step = steps.find((s) => s.key === current) ?? steps[0];
   const pending = run.n_pending_selection ?? 0;
   const status = runStatus(run.status);

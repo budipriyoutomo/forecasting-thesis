@@ -23,8 +23,12 @@ beli — INFORMASI saja, tidak masuk TIC (RECONCILIATION §"Konsolidasi Master D
   biaya simpan = Σ stok akhir per periode (dus) × tarif H × bulan/periode
                  tarif H = total biaya gudang per bulan (overhead + perawatan + depresiasi aset)
                  ÷ kapasitas gudang (dus) = "Saran H" ringkasan template biaya aktif.
-Dihitung per skenario (proposed = usulan, baseline = existing). EOQ/reorder TIDAK berubah —
-tetap memakai S/H/i manual template. Tanpa proyeksi → basis lama "eoq" (di atas).
+Dihitung per skenario (proposed = usulan, baseline = existing). Tanpa proyeksi → basis "eoq".
+
+6 Des 2026 (keputusan user): isian manual S/H/i template TIDAK dipakai lagi di mana pun. Basis
+"eoq" (tanpa proyeksi) kini juga memakai rumus kebutuhan (`requirement_costs`): biaya pesan =
+(Σ MRP + SS + B) × harga beli, biaya simpan = (SS + B) × H overhead (`holding_rate`); EOQ tidak
+dihitung. Template aktif tetap sumber overhead gudang (& `cost_source` / nama template).
 """
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -32,16 +36,20 @@ from types import SimpleNamespace
 
 from app.config import get_settings
 from app.services.bom_service import BomLine, breakdown_requirements_series
-from app.services.cost_template_service import load_cost_params, summarize_template
+from app.services.cost_template_service import load_cost_params
+from app.services.holding_rate import (
+    holding_per_unit_month,
+    load_holding_rate,
+    load_pcs_per_dus,
+    material_pcs_per_dus,
+)
 from app.services.reorder_service import (
     DEFAULT_EOQ_METHOD,
-    choose_eoq,
     compute_savings_pct,
     days_in_period,
-    eoq_requirement_series,
     months_per_period,
+    requirement_costs,
 )
-from app.services.warehouse_service import capacity_dus_of, is_dus_like, material_group_key
 from app.utils.exceptions import ForecastRunNotFoundError
 
 
@@ -194,7 +202,7 @@ class CostService:
 
         recs = await self._reorder.list_by_run(run_id)
         ordering, holding, proposed_tic = aggregate_proposed(recs)
-        baseline_ordering, baseline_holding = await self._baseline_costs(run_id, cost, method, recs)
+        baseline_ordering, baseline_holding = await self._baseline_costs(run_id, recs)
         baseline_tic = _dec(float(baseline_ordering) + float(baseline_holding))
         savings = compute_savings_pct(float(baseline_tic), float(proposed_tic))
         return CostSummary(
@@ -213,31 +221,14 @@ class CostService:
             **await self._shortage(run_id),
         )
 
-    async def _holding_rate(self) -> Decimal | None:
-        """Tarif H (Rp/dus/bulan) = "Saran H" template aktif; tanpa template/kapasitas → None."""
-        template = await self._cost_templates.get_active() if self._cost_templates is not None else None
-        if template is None:
-            return None
-        configs = await self._warehouse.list() if self._warehouse is not None else []
-        total_dus = sum((Decimal(str(capacity_dus_of(c))) for c in configs), Decimal(0))
-        return summarize_template(getattr(template, "items", None) or [], total_dus).suggested_holding_cost
-
-    async def _pcs_per_dus_by_group(self) -> dict:
-        """{kunci grup material: pcs per dus | None (unit dus)} dari kapasitas grup material."""
-        out = {}
-        for c in await self._warehouse.list() if self._warehouse is not None else []:
-            if getattr(c, "item_type", None) == "material_group":
-                out[material_group_key(c.material_group)] = getattr(c, "pcs_per_dus", None)
-        return out
-
     async def _projection_costs(self, run_id: str) -> dict | None:
         """Biaya pesan & simpan per skenario dari proyeksi stok tersimpan; None bila belum ada."""
         rows = await self._projections.list_by_run(run_id) if self._projections is not None else []
         if not rows:
             return None
-        rate = await self._holding_rate()
+        rate = await load_holding_rate(self._cost_templates, self._warehouse)
         months = months_per_period(days_in_period(sorted({str(r.period) for r in rows})))
-        pcs_by_group = await self._pcs_per_dus_by_group()
+        pcs_by_group = await load_pcs_per_dus(self._warehouse)
         # SS & B per material: usulan = berlaku, existing = sistem (sebelum adjust kapasitas).
         recs = {str(r.material_id): r for r in (await self._reorder.list_by_run(run_id) if self._reorder else [])}
 
@@ -250,13 +241,7 @@ class CostService:
         for mid in sorted(series):
             material = await self._materials.get_by_id(mid) if self._materials else None
             price = getattr(material, "unit_price", None)
-            unit = getattr(material, "unit", None) or ""
-            group = material_group_key(getattr(material, "category", None))
-            if group in pcs_by_group:
-                pcs = pcs_by_group[group]
-                pcs = 1 if pcs is None and is_dus_like(unit) else pcs
-            else:
-                pcs = None
+            pcs = material_pcs_per_dus(material, pcs_by_group)
             no_price += 1 if price is None or float(price) <= 0 else 0
             no_capacity += 1 if pcs is None else 0
 
@@ -332,14 +317,12 @@ class CostService:
             total += Decimal(str(sum(series))) * Decimal(str(price))
         return _dec(total), missing
 
-    async def _baseline_costs(self, run_id: str, cost, method: str, recs=()) -> tuple[Decimal, Decimal]:
-        """(biaya pesan, biaya simpan) baseline — TIC = jumlah keduanya. TIC bila perusahaan pakai seri planning existing (planning → BOM → EOQ per material).
+    async def _baseline_costs(self, run_id: str, recs=()) -> tuple[Decimal, Decimal]:
+        """(biaya pesan, biaya simpan) baseline — seri planning existing → BOM → kebutuhan per material.
 
-        Fase 11.4: metode EOQ per material dipilih dengan aturan yang SAMA seperti usulan
-        (`choose_eoq`: klasik bila harga & i ada), supaya basis biaya (tahunan vs horizon)
-        kedua sisi setara.
-        23 Nov 2026: kebutuhan EOQ = MRP + SS + B (`eoq_requirement_series`), sama dengan usulan.
-        Baseline memakai SS & B SISTEM (sebelum adjust kapasitas) dari rekomendasi run ini.
+        6 Des 2026 (keputusan user): rumus SAMA dengan usulan (`requirement_costs`): biaya pesan =
+        (Σ MRP + SS + B) × harga beli, biaya simpan = (SS + B) × H overhead × periode. EOQ tidak
+        dihitung. Baseline memakai SS & B SISTEM (sebelum adjust kapasitas) dari rekomendasi run ini.
         """
         product_planning: dict[str, list[float]] = {}
         bom_lines: list[BomLine] = []
@@ -365,16 +348,18 @@ class CostService:
         material_series = breakdown_requirements_series(product_planning, bom_lines)
         days = days_in_period(planning_dates)
         levels = {str(r.material_id): _system_stock_levels(r) for r in recs}
+        rate = await load_holding_rate(self._cost_templates, self._warehouse)
+        pcs_by_group = await load_pcs_per_dus(self._warehouse)
         ordering, holding = 0.0, 0.0
         for material_id, series in material_series.items():
             material = await self._materials.get_by_id(material_id) if self._materials else None
             price = getattr(material, "unit_price", None) if material is not None else None
             ss, buffer = levels.get(str(material_id), (0.0, 0.0))
-            demand = eoq_requirement_series(series, ss, buffer)
-            eoq = choose_eoq(demand, days, method, price, cost.holding_rate_pct, cost)
-            # MISSING_COST (6 Des 2026) → biaya material ini tidak dihitung (None), dilewati.
-            ordering += eoq.ordering_cost or 0.0
-            holding += eoq.holding_cost or 0.0
+            h_month = holding_per_unit_month(rate, material_pcs_per_dus(material, pcs_by_group))
+            rc = requirement_costs(series, ss, buffer, price, h_month, days)
+            # Bagian yang datanya tidak lengkap (harga / overhead) tidak dihitung (0).
+            ordering += rc.ordering_cost
+            holding += rc.holding_cost or 0.0
         return _dec(ordering), _dec(holding)
 
     async def _require_run(self, user_id: str, run_id: str):

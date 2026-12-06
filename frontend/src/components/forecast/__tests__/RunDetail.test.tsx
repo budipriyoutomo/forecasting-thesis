@@ -108,7 +108,7 @@ describe("RunDetail (CR v3.6 §1/§4)", () => {
     const nav = await screen.findByRole("navigation", { name: /langkah run/i });
     const current = within(nav).getByRole("button", { current: "step" });
     expect(current.textContent).toMatch(/metode terbaik.*1 produk menunggu/i);
-    expect(within(nav).getByRole("button", { name: /reorder & gudang/i }).textContent).toMatch(/terkunci/i);
+    expect(within(nav).queryByRole("button", { name: /reorder & gudang/i })).toBeNull();
     expect(within(nav).getByRole("button", { name: /4\. evaluasi inventory/i }).textContent).toMatch(/terkunci/i);
   });
 
@@ -116,7 +116,7 @@ describe("RunDetail (CR v3.6 §1/§4)", () => {
     stub({ run: runOf([RESULT], 0) });
     renderDetail();
 
-    await userEvent.click(await screen.findByRole("button", { name: /5\. reorder & gudang/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /4\. evaluasi inventory/i }));
     expect(screen.getByText(/jalankan perencanaan dulu/i)).toBeDefined();
   });
 
@@ -130,14 +130,21 @@ describe("RunDetail (CR v3.6 §1/§4)", () => {
     expect(api.metrics.costSummary).toHaveBeenCalled();
   });
 
-  it("sudah ada proyeksi stok → langkah 5 terbuka default, reorder & kapasitas dimuat otomatis", async () => {
+  it("sudah ada proyeksi stok → langkah 4 (evaluasi) terbuka default; langkah Reorder & gudang disembunyikan", async () => {
     stub({ run: runOf([RESULT], 0), projection: [PROJ_ROW] });
     renderDetail();
 
-    expect(await screen.findByRole("heading", { name: /5\. reorder & gudang/i })).toBeDefined();
-    expect(api.warehouse.validateRun).toHaveBeenCalledWith("run1", "tok");
-    expect(screen.queryByRole("button", { name: /cek kapasitas/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^hitung reorder$/i })).toBeNull();
+    expect(await screen.findByRole("heading", { name: /4\. evaluasi usulan inventory/i })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: /reorder & gudang/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /reorder & gudang/i })).toBeNull();
+  });
+
+  it("?step=reorder (tautan lama) tidak membuka langkah tersembunyi", async () => {
+    stub({ run: runOf([RESULT], 0), projection: [PROJ_ROW] });
+    renderDetail({ initialStep: "reorder" });
+
+    expect(await screen.findByRole("heading", { name: /4\. evaluasi usulan inventory/i })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: /reorder & gudang/i })).toBeNull();
   });
 
   it("PPIC: satu tombol Jalankan perencanaan + menu hitung ulang sebagian", async () => {
@@ -173,13 +180,13 @@ describe("RunDetail (CR v3.6 §1/§4)", () => {
     stub({ run: runOf([RESULT], 0), projection: [PROJ_ROW] });
     renderDetail();
 
-    // default langkah 5 (semua selesai) — tidak ada tombol Lanjut, ada Kembali ke langkah 4.
-    await screen.findByRole("heading", { name: /5\. reorder & gudang/i });
+    // default langkah 4 (terakhir, semua selesai) — tidak ada tombol Lanjut, ada Kembali ke langkah 3.
+    await screen.findByRole("heading", { name: /4\. evaluasi usulan inventory/i });
     expect(screen.queryByRole("button", { name: /^lanjut/i })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /kembali: evaluasi inventory/i }));
+    await userEvent.click(screen.getByRole("button", { name: /kembali: perencanaan/i }));
+    expect(await screen.findByRole("heading", { name: /3\. perencanaan/i })).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: /lanjut: evaluasi inventory/i }));
     expect(await screen.findByRole("heading", { name: /4\. evaluasi usulan inventory/i })).toBeDefined();
-    await userEvent.click(screen.getByRole("button", { name: /lanjut: reorder & gudang/i }));
-    expect(await screen.findByRole("heading", { name: /5\. reorder & gudang/i })).toBeDefined();
   });
 
   it("header memuat status run + link ke daftar run", async () => {
