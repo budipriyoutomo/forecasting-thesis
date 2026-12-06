@@ -42,7 +42,7 @@ class ReorderRecommendation(Base):
     total_inventory_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     # Fase 11.4 — EOQ klasik vs dinamis per material (REVISI_V2 §3.5)
     eoq_method: Mapped[str | None] = mapped_column(String(10), nullable=True)  # classic | dynamic
-    item_status: Mapped[str | None] = mapped_column(String(30), nullable=True)  # COMPLETED | MISSING_*
+    item_status: Mapped[str | None] = mapped_column(String(30), nullable=True)  # COMPLETED | MISSING_* (MISSING_COST = S/H belum lengkap, EOQ NULL)
     annual_demand: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     unit_price_used: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     holding_rate_used: Mapped[Decimal | None] = mapped_column(Numeric(9, 4), nullable=True)

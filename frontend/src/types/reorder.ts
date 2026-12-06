@@ -13,7 +13,8 @@ export interface ReorderRecommendation {
   waste_factor?: string | null; // Σ aktual ÷ Σ standar pemakaian
   eoq_qty?: string | null;
   eoq_method?: "classic" | "dynamic" | null;
-  item_status?: "COMPLETED" | "MISSING_UNIT_PRICE" | "MISSING_HOLDING_RATE" | null;
+  // MISSING_COST (6 Des 2026) = S/H belum lengkap → eoq_qty, biaya & TIC null
+  item_status?: "COMPLETED" | "MISSING_UNIT_PRICE" | "MISSING_HOLDING_RATE" | "MISSING_COST" | null;
   annual_demand?: string | null;
   current_stock_used?: string | null;
   stock_source?: "snapshot" | "request" | null;

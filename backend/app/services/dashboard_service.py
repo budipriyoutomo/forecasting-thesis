@@ -21,7 +21,7 @@ from app.utils.exceptions import AppError
 log = logging.getLogger(__name__)
 
 MAX_PRODUCTS_OVER = 10
-MISSING_COST_STATUSES = ("MISSING_UNIT_PRICE", "MISSING_HOLDING_RATE")
+MISSING_COST_STATUSES = ("MISSING_UNIT_PRICE", "MISSING_HOLDING_RATE", "MISSING_COST")
 
 METRIC_FIELDS = ("service_level", "fill_rate", "stock_out_rate", "inventory_turnover")
 

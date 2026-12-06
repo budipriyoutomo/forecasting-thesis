@@ -12,6 +12,8 @@ export const ROP_FORMULA_LABEL: Record<string, string> = {
 export const ITEM_STATUS_NOTE: Record<string, string> = {
   MISSING_UNIT_PRICE: "Harga material belum diisi — EOQ dinamis",
   MISSING_HOLDING_RATE: "i (%) template biaya belum diisi — EOQ dinamis",
+  // 6 Des 2026 — S atau H/i·C = 0/kosong: EOQ & TIC tidak dihitung (bukan EOQ dinamis n = 1)
+  MISSING_COST: "Biaya belum lengkap — EOQ & TIC tidak dihitung",
 };
 
 const ADJUST_LABEL: Record<string, string> = { suggested: "usulan sistem", custom: "kustom planner" };

@@ -95,12 +95,34 @@ def _service(run=None, results=None, recs=None, demand=None, boms=None, products
 @pytest.mark.asyncio
 async def test_cost_summary_savings():
     run = SimpleNamespace(id="r1", user_id=USER)
-    # baseline: planning [10,10,10] → material M1 (qty 1) → EOQ cost = 100 (S=100,H=0,n=1)
-    # proposed: rec M1 tic 80 → savings (100−80)/100 = 20%
+    # baseline: planning [10,10,10] → material M1 (qty 1), S=100, H=1.000/unit/bulan:
+    #   n = 3 → 3·100 + stok akhir 0 = 300 (n = 1: 100 + (20+10)·1.000 = 30.100) → EOQ cost = 300
+    #   (6 Des 2026: dulu H = 0 → n = 1 → 100; H = 0 kini = biaya belum lengkap)
+    # proposed: rec M1 tic 240 → savings (300−240)/300 = 20%
     svc = _service(
         run=run,
         results=[SimpleNamespace(product_id="P1", status="COMPLETED", forecast_data=[])],
-        recs=[_rec("M1", 80, 0, 80)],
+        recs=[_rec("M1", 240, 0, 240)],
+        demand={"P1": [_demand_row("SKU1", f"2026-0{i}-01", 10) for i in (1, 2, 3)]},
+        boms={"P1": [SimpleNamespace(product_id="P1", material_id="M1", qty_per_unit=1)]},
+        products=[SimpleNamespace(id="P1", code="SKU1")],
+        S=100,
+        H=1000,
+    )
+    out = await svc.get_cost_summary(USER, "r1")
+    assert out.total_inventory_cost == Decimal("240")
+    assert out.baseline_inventory_cost == Decimal("300")
+    assert out.savings_pct == Decimal("20")
+
+
+@pytest.mark.asyncio
+async def test_cost_summary_baseline_biaya_belum_lengkap_tidak_dihitung():
+    # 6 Des 2026: S = 100, H = 0, tanpa i → MISSING_COST → baseline material dilewati (bukan n = 1).
+    run = SimpleNamespace(id="r1", user_id=USER)
+    svc = _service(
+        run=run,
+        results=[SimpleNamespace(product_id="P1", status="COMPLETED", forecast_data=[])],
+        recs=[_rec("M1", 0, 0, 0)],
         demand={"P1": [_demand_row("SKU1", f"2026-0{i}-01", 10) for i in (1, 2, 3)]},
         boms={"P1": [SimpleNamespace(product_id="P1", material_id="M1", qty_per_unit=1)]},
         products=[SimpleNamespace(id="P1", code="SKU1")],
@@ -108,9 +130,7 @@ async def test_cost_summary_savings():
         H=0,
     )
     out = await svc.get_cost_summary(USER, "r1")
-    assert out.total_inventory_cost == Decimal("80")
-    assert out.baseline_inventory_cost == Decimal("100")
-    assert out.savings_pct == Decimal("20")
+    assert out.baseline_inventory_cost == Decimal("0")
 
 
 @pytest.mark.asyncio
@@ -173,7 +193,7 @@ def _service_v10(template=None, materials=None, forecast_values=(10, 10)):
         ),
         products=FakeProductRepo([SimpleNamespace(id="P1", code="SKU1")]),
         ordering_cost=999,  # fallback (env) — harus kalah oleh template aktif
-        holding_cost=0,
+        holding_cost=1000,
         cost_templates=FakeCostTemplateRepo(template),
         materials=FakeMaterialRepo(materials or []),
     )
@@ -181,10 +201,10 @@ def _service_v10(template=None, materials=None, forecast_values=(10, 10)):
 
 @pytest.mark.asyncio
 async def test_cost_summary_baseline_pakai_s_template_aktif():
-    tpl = SimpleNamespace(name="Template 2026", ordering_cost=Decimal("100"), holding_cost=Decimal("0"))
+    tpl = SimpleNamespace(name="Template 2026", ordering_cost=Decimal("100"), holding_cost=Decimal("1000"))
     out = await _service_v10(template=tpl).get_cost_summary(USER, "r1")
-    # baseline: 2 material × 1 pesanan × S=100 (H=0) = 200
-    assert out.baseline_inventory_cost == Decimal("200")
+    # baseline: 2 material × 3 pesanan (H besar → pesan tiap periode) × S=100 = 600
+    assert out.baseline_inventory_cost == Decimal("600")
     assert out.cost_source == "template"
     assert out.cost_template_name == "Template 2026"
 
@@ -192,7 +212,7 @@ async def test_cost_summary_baseline_pakai_s_template_aktif():
 @pytest.mark.asyncio
 async def test_cost_summary_tanpa_template_fallback_ke_biaya_default():
     out = await _service_v10(template=None).get_cost_summary(USER, "r1")
-    assert out.baseline_inventory_cost == Decimal("1998")  # 2 material × S=999
+    assert out.baseline_inventory_cost == Decimal("5994")  # 2 material × 3 pesanan × S=999
     assert out.cost_source == "env"
     assert out.cost_template_name is None
 

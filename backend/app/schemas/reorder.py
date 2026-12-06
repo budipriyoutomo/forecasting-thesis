@@ -24,7 +24,7 @@ class ReorderRecommendationOut(BaseModel):
     buffer_stock: Decimal | None = None
     waste_factor: Decimal | None = None
     eoq_method: str | None = None  # Fase 11.4 — classic | dynamic
-    item_status: str | None = None  # COMPLETED | MISSING_UNIT_PRICE | MISSING_HOLDING_RATE
+    item_status: str | None = None  # COMPLETED | MISSING_UNIT_PRICE | MISSING_HOLDING_RATE | MISSING_COST (biaya belum lengkap)
     annual_demand: Decimal | None = None
     unit_price_used: Decimal | None = None
     holding_rate_used: Decimal | None = None

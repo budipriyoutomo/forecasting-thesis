@@ -134,6 +134,30 @@ describe("InventoryPlanBreakdown — Perencanaan persediaan", () => {
     expect(screen.getByText(/LBL-01/)).toBeDefined(); // material tanpa grup disebut
   });
 
+  it("4b. biaya belum lengkap (S/H = 0) → peringatan, EOQ & TIC tidak dihitung", async () => {
+    render(
+      <InventoryPlanBreakdown
+        projection={PROJECTION}
+        recommendations={[
+          rec({
+            item_status: "MISSING_COST", eoq_method: null, eoq_qty: null, eoq_raw_qty: null,
+            ordering_cost: null, holding_cost: null, total_inventory_cost: null,
+            ordering_cost_per_order: "0", holding_cost_per_unit: "0", holding_rate_used: null,
+          }),
+        ]}
+        materials={MATERIALS}
+      />,
+    );
+    await userEvent.click(screen.getByRole("tab", { name: /eoq/i }));
+    const alert = screen.getByText(/1 material biaya belum lengkap/i);
+    expect(alert.textContent).toMatch(/S \(biaya pesan per pesanan\)/);
+    expect(alert.textContent).toMatch(/H \(biaya simpan per unit per bulan\)/);
+    expect(alert.textContent).toMatch(/jalankan ulang perencanaan/i);
+    const m1 = rowOf("CAP-01");
+    expect(m1.textContent).toMatch(/biaya belum lengkap/i);
+    expect(m1.textContent).not.toMatch(/Dinamis/);
+  });
+
   it("6. peringatan bila qty pembelian bukan EOQ (kebijakan order-up-to)", async () => {
     render(
       <InventoryPlanBreakdown

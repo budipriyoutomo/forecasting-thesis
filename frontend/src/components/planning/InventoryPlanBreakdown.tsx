@@ -236,9 +236,11 @@ export function InventoryPlanBreakdown({ projection, recommendations, materials 
           <Formula>
             Dasar EOQ = total kebutuhan (MRP + safety stock + buffer stock; SS + B dibagi rata ke tiap periode).
             EOQ klasik = √(2·A·S ÷ (i·C)), A = rata-rata total kebutuhan per periode × 12. EOQ dinamis = Σ total
-            kebutuhan ÷ n, n = jumlah pesanan dengan total biaya (n·S + Σ stok akhir·H) terkecil. EOQ dipakai = EOQ
-            hitung dibulatkan ke atas ke kelipatan MOQ.
+            kebutuhan ÷ n, n = jumlah pesanan dengan total biaya (n·S + Σ stok akhir·H) terkecil; H per periode = H
+            template (per unit per bulan) × bulan per periode. EOQ dipakai = EOQ hitung dibulatkan ke atas ke
+            kelipatan MOQ. Biaya klasik per tahun (i·C tahunan); biaya dinamis atas horizon.
           </Formula>
+          <MissingCostAlert recommendations={recommendations} />
           <PolicySummary recommendations={recommendations} />
           <ScrollTable>
             <TableHeader>
@@ -415,6 +417,26 @@ function ScrollTable({ children }: { children: React.ReactNode }) {
     <div className="overflow-x-auto rounded-lg border">
       <Table>{children}</Table>
     </div>
+  );
+}
+
+// 6 Des 2026 — S atau H (dinamis) / i·C (klasik) = 0/kosong: EOQ & TIC tidak dihitung. Sebutkan
+// komponen yang kosong dari snapshot rekomendasi (S & H per periode yang dipakai run ini).
+function MissingCostAlert({ recommendations }: { recommendations: ReorderRecommendation[] }) {
+  const missing = recommendations.filter((r) => r.item_status === "MISSING_COST");
+  if (missing.length === 0) return null;
+  const zero = (v?: string | null) => v == null || !(Number(v) > 0);
+  const parts: string[] = [];
+  if (missing.some((r) => zero(r.ordering_cost_per_order))) parts.push("S (biaya pesan per pesanan)");
+  if (missing.some((r) => zero(r.holding_cost_per_unit)))
+    parts.push("H (biaya simpan per unit per bulan) — atau i (%) beserta harga material untuk EOQ klasik");
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        {missing.length} material biaya belum lengkap — EOQ, biaya pesan/simpan, dan TIC tidak dihitung (qty pesan
+        memakai order-up-to). Isi {parts.join(" dan ")} di template biaya aktif, lalu jalankan ulang perencanaan.
+      </AlertDescription>
+    </Alert>
   );
 }
 

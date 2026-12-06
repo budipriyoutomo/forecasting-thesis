@@ -1434,3 +1434,24 @@ Proyeksi Stok" (Σ qty pembelian proyeksi × harga).
 - `materials[].total_requirement/baseline_total_requirement` ditampilkan sebagai subteks sel ordering cost.
   Tanpa migration.
 
+## EOQ Tidak Dihitung Bila Biaya Belum Lengkap (6 Des 2026)
+
+**Masalah (laporan user, run `fa000354`).** Tab "4. EOQ & kebijakan" menampilkan S = Rp 0, H = Rp 0/unit/periode,
+"i (%) template biaya belum diisi — EOQ dinamis", EOQ hitung = A (n = 1), biaya & TIC 0.
+
+**Akar masalah.** S, H, i diambil dari template biaya **aktif** (`resolve_cost_params`; template aktif selalu
+menang atas env `DEFAULT_*`), C dari `materials.unit_price`. Tidak ada mapping S/H per material/grup — satu nilai
+global per run. Template aktif berisi S = 0, H = 0, i kosong → `choose_eoq` jatuh ke EOQ dinamis dengan S = H = 0 →
+semua kandidat n berbiaya 0 → n = 1 terpilih → EOQ = seluruh kebutuhan.
+
+**Keputusan (assistant, bisa dikoreksi):**
+- Opsi "tandai biaya belum lengkap" dipilih, bukan default yang dapat dikonfigurasi: default diam-diam akan
+  menghasilkan EOQ/TIC yang terlihat sah padahal bukan data perusahaan. Env `DEFAULT_*` tetap hanya fallback saat
+  tidak ada template aktif.
+- Status baru `MISSING_COST`: S ≤ 0, atau (klasik tak bisa dipakai dan H ≤ 0). EOQ, biaya, TIC = NULL; kebijakan
+  `eoq` jatuh ke order-up-to (aturan lama "EOQ ≤ 0"). Baseline cost-summary melewati material itu.
+- Satuan H: template H per unit per bulan; EOQ dinamis kini memakai H × bulan/periode (bulanan tidak berubah,
+  mingguan/harian kini benar). Klasik tetap tahunan (A, i·C).
+- Test lama yang memakai H = 0 untuk memaksa n = 1 diganti H > 0 dengan hitungan manual.
+- Run yang sudah tersimpan tidak berubah — perencanaan run harus dijalankan ulang setelah template diisi.
+

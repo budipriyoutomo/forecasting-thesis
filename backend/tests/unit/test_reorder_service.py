@@ -180,26 +180,53 @@ def _template(S, H):
 
 @pytest.mark.asyncio
 async def test_generate_pakai_s_dan_h_template_aktif():
-    # H = 0 → EOQ memilih n = 1 pesanan; ordering = 1 × S template = 1.000.000
+    # S = 1.000.000, H = 10/unit/bulan, deret bulanan → EOQ dinamis memakai S & H template.
     svc = ReorderService(
         reorder_repo=FakeReorderRepo(),
-        forecast_repo=FakeForecastRepo(_run(), [_result("p1", [10, 12, 11, 9])]),
+        forecast_repo=FakeForecastRepo(_run(), [_dated_result("p1", [10, 12, 11, 9])]),
         boms=FakeBomRepo({"p1": [_bom("p1", "M1", 1)]}),
         materials=FakeMaterialRepo([_material("M1", "RM-001")]),
-        cost_templates=FakeCostTemplateRepo(_template(Decimal("1000000"), Decimal("0"))),
+        cost_templates=FakeCostTemplateRepo(_template(Decimal("1000000"), Decimal("10"))),
     )
     r = (await svc.generate_for_run(USER, "r1", current_stock={"M1": 0}))[0]
-    assert float(r.ordering_cost) == 1_000_000
-    assert float(r.holding_cost) == 0
-    assert float(r.total_inventory_cost) == 1_000_000
+    from app.services.reorder_service import eoq_requirement_series
+
+    demand = eoq_requirement_series([10, 12, 11, 9], float(r.safety_stock), float(r.buffer_stock))
+    expected = compute_eoq(demand, 1_000_000, 10)
+    assert float(r.ordering_cost_per_order) == 1_000_000
+    assert float(r.holding_cost_per_unit) == 10  # bulanan → H per periode = H per bulan
+    assert float(r.total_inventory_cost) == pytest.approx(float(expected.total_cost))
 
 
 @pytest.mark.asyncio
-async def test_generate_tanpa_template_aktif_fallback_env():
-    settings = get_settings()
+async def test_generate_biaya_belum_lengkap_tidak_hitung_eoq():
+    # Bug run fa000354: template S = 0, H = 0, i kosong → dulu EOQ dinamis n = 1, TIC 0.
     svc = ReorderService(
         reorder_repo=FakeReorderRepo(),
-        forecast_repo=FakeForecastRepo(_run(), [_result("p1", [10, 12, 11, 9])]),
+        forecast_repo=FakeForecastRepo(_run(), [_dated_result("p1", [10, 12, 11, 9])]),
+        boms=FakeBomRepo({"p1": [_bom("p1", "M1", 1)]}),
+        materials=FakeMaterialRepo([_priced("M1", "RM-001", Decimal("1500"))]),
+        cost_templates=FakeCostTemplateRepo(_template(Decimal("0"), Decimal("0"))),
+        settings=FakePlanningSettings("classic", policy="eoq"),
+    )
+    r = (await svc.generate_for_run(USER, "r1", current_stock={"M1": 0}))[0]
+    assert r.item_status == "MISSING_COST"
+    assert r.eoq_method is None
+    assert r.eoq_qty is None and r.eoq_raw_qty is None
+    assert r.ordering_cost is None and r.holding_cost is None and r.total_inventory_cost is None
+    assert r.annual_demand is not None
+    # Kebijakan eoq tanpa EOQ → fallback order-up-to (qty pesan tetap ada saat urgent).
+    assert r.status == "urgent" and float(r.recommended_order_qty) > 0
+
+
+@pytest.mark.asyncio
+async def test_generate_tanpa_template_aktif_fallback_env(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "DEFAULT_ORDERING_COST", 750_000.0)
+    monkeypatch.setattr(settings, "DEFAULT_HOLDING_COST_RATE", 25.0)
+    svc = ReorderService(
+        reorder_repo=FakeReorderRepo(),
+        forecast_repo=FakeForecastRepo(_run(), [_dated_result("p1", [10, 12, 11, 9])]),
         boms=FakeBomRepo({"p1": [_bom("p1", "M1", 1)]}),
         materials=FakeMaterialRepo([_material("M1", "RM-001")]),
         cost_templates=FakeCostTemplateRepo(None),
@@ -209,7 +236,7 @@ async def test_generate_tanpa_template_aktif_fallback_env():
     from app.services.reorder_service import eoq_requirement_series
 
     demand = eoq_requirement_series([10, 12, 11, 9], float(r.safety_stock), float(r.buffer_stock))
-    expected = compute_eoq(demand, settings.DEFAULT_ORDERING_COST, settings.DEFAULT_HOLDING_COST_RATE)
+    expected = compute_eoq(demand, 750_000, 25)
     assert float(r.total_inventory_cost) == pytest.approx(float(expected.total_cost))
 
 

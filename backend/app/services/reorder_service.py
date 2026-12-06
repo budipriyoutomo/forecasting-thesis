@@ -217,37 +217,60 @@ def suggest_holding_rate(annual_holding_cost: float, avg_inventory_value: float)
     return float(annual_holding_cost) / float(avg_inventory_value) * 100
 
 
+MISSING_COST = "MISSING_COST"  # 6 Des 2026 — S/H/i·C belum lengkap: EOQ tidak dihitung
+_MONTH_DAYS = 365 / 12
+
+
+def months_per_period(days: float) -> float:
+    """Bulan per periode: bulanan (28–31 hari) → 1, selain itu hari ÷ (365/12)."""
+    days = float(days)
+    return 1.0 if 28 <= days <= 31 else days / _MONTH_DAYS
+
+
 @dataclass
 class EoqChoice:
-    method: str  # classic | dynamic (yang benar-benar dipakai)
-    status: str  # COMPLETED | MISSING_UNIT_PRICE | MISSING_HOLDING_RATE
-    eoq_qty: float
-    ordering_cost: float
-    holding_cost: float
-    total_cost: float
+    method: str | None  # classic | dynamic (yang benar-benar dipakai); None = tidak dihitung
+    status: str  # COMPLETED | MISSING_UNIT_PRICE | MISSING_HOLDING_RATE | MISSING_COST
+    eoq_qty: float | None
+    ordering_cost: float | None
+    holding_cost: float | None
+    total_cost: float | None
     annual_demand: float
+    holding_cost_per_period: float | None = None  # H dinamis yang dipakai (per unit per periode)
+
+
+def _positive(value) -> bool:
+    return value is not None and float(value) > 0
 
 
 def choose_eoq(series, days: float, method: str, unit_price, holding_rate_pct, cost) -> EoqChoice:
     """Pilih EOQ per material (dipakai reorder usulan & baseline supaya simetris).
 
-    `classic` hanya bila harga & i (%) ada; selain itu jatuh ke EOQ dinamis dengan
-    status per item (bukan menggagalkan run, REVISI_V2 §3.5).
+    `classic` hanya bila S, harga C & i (%) > 0 → biaya TAHUNAN (A tahunan, i·C per tahun).
+    Selain itu EOQ dinamis atas horizon dengan status per item (bukan menggagalkan run,
+    REVISI_V2 §3.5); H template = per unit per BULAN → diskalakan ke panjang periode.
+    6 Des 2026: S ≤ 0, atau dinamis dengan H ≤ 0 → MISSING_COST, EOQ & biaya None (dulu
+    S = H = 0 membuat semua n berbiaya 0 → n = 1 → EOQ = seluruh kebutuhan, TIC 0).
     """
     a = annual_demand(series, days)
     status = "COMPLETED"
+    if not _positive(cost.ordering_cost):
+        return EoqChoice(None, MISSING_COST, None, None, None, None, a)
     if method == "classic":
-        if unit_price is None or float(unit_price) <= 0:
+        if not _positive(unit_price):
             status = "MISSING_UNIT_PRICE"
-        elif holding_rate_pct is None or float(holding_rate_pct) <= 0:
+        elif not _positive(holding_rate_pct):
             status = "MISSING_HOLDING_RATE"
         else:
             r = compute_eoq_classic(a, cost.ordering_cost, float(holding_rate_pct) / 100, unit_price)
             return EoqChoice("classic", status, r.eoq_qty, r.ordering_cost, r.holding_cost, r.total_cost, a)
-    dyn = compute_eoq(series, cost.ordering_cost, cost.holding_cost)
-    ordering = dyn.n * cost.ordering_cost
+    if not _positive(cost.holding_cost):
+        return EoqChoice(None, MISSING_COST, None, None, None, None, a)
+    h = float(cost.holding_cost) * months_per_period(days)
+    dyn = compute_eoq(series, cost.ordering_cost, h)
+    ordering = dyn.n * float(cost.ordering_cost)
     holding = float(dyn.total_cost) - ordering
-    return EoqChoice("dynamic", status, float(dyn.eoq_qty), ordering, holding, float(dyn.total_cost), a)
+    return EoqChoice("dynamic", status, float(dyn.eoq_qty), ordering, holding, float(dyn.total_cost), a, h)
 
 
 def eoq_requirement_series(series, safety_stock, buffer) -> list[float]:
@@ -530,8 +553,11 @@ class ReorderService:
             price = getattr(material, "unit_price", None)
             eoq_series = eoq_requirement_series(series, ss, buffer_used)
             eoq = choose_eoq(eoq_series, period_days, eoq_method, price, cost.holding_rate_pct, cost)
-            raw_qty = math.ceil(round(eoq.eoq_qty, 6)) if eoq.method == "classic" else eoq.eoq_qty
-            eoq_qty = round_to_moq(raw_qty, float(material.moq))
+            if eoq.eoq_qty is None:  # MISSING_COST — EOQ/TIC tidak dihitung (6 Des 2026)
+                eoq_qty = None
+            else:
+                raw_qty = math.ceil(round(eoq.eoq_qty, 6)) if eoq.method == "classic" else eoq.eoq_qty
+                eoq_qty = round_to_moq(raw_qty, float(material.moq))
             ordering_total, holding_total = eoq.ordering_cost, eoq.holding_cost
 
             comp = compute_reorder(
@@ -545,7 +571,7 @@ class ReorderService:
                 buffer=buffer_used,
                 formula=rop_formula,
                 policy=qty_policy,
-                eoq_qty=float(eoq_qty),
+                eoq_qty=float(eoq_qty or 0),  # tanpa EOQ → kebijakan eoq fallback order-up-to
             )
 
             recommendations.append(
@@ -559,9 +585,11 @@ class ReorderService:
                     recommended_order_qty=comp.recommended_order_qty,
                     status=comp.status,
                     eoq_qty=eoq_qty,
-                    ordering_cost=_dec(ordering_total),
-                    holding_cost=_dec(holding_total),
-                    total_inventory_cost=compute_tic(ordering_total, holding_total),
+                    ordering_cost=_dec(ordering_total) if ordering_total is not None else None,
+                    holding_cost=_dec(holding_total) if holding_total is not None else None,
+                    total_inventory_cost=(
+                        compute_tic(ordering_total, holding_total) if eoq.total_cost is not None else None
+                    ),
                     eoq_method=eoq.method,
                     item_status=eoq.status,
                     annual_demand=_dec(eoq.annual_demand),
@@ -588,9 +616,10 @@ class ReorderService:
                     lead_time_days_used=_dec(material.lead_time_days),
                     z_value=_dec(z),
                     service_level_pct_used=_dec(service_level),
-                    eoq_raw_qty=_dec(eoq.eoq_qty),
+                    eoq_raw_qty=_dec(eoq.eoq_qty) if eoq.eoq_qty is not None else None,
                     ordering_cost_per_order=_dec(cost.ordering_cost),
-                    holding_cost_per_unit=_dec(cost.holding_cost),
+                    # H yang dipakai EOQ dinamis per unit per PERIODE (template = per bulan).
+                    holding_cost_per_unit=_dec(cost.holding_cost * months_per_period(period_days)),
                 )
             )
         return recommendations

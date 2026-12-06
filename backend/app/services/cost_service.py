@@ -39,21 +39,15 @@ from app.services.reorder_service import (
     compute_savings_pct,
     days_in_period,
     eoq_requirement_series,
+    months_per_period,
 )
 from app.services.warehouse_service import capacity_dus_of, is_dus_like, material_group_key
 from app.utils.exceptions import ForecastRunNotFoundError
 
-_MONTH_DAYS = 365 / 12
 
 
 def _dec(value) -> Decimal:
     return Decimal(str(round(float(value), 4)))
-
-
-def months_per_period(days: float) -> float:
-    """Bulan per periode proyeksi: bulanan (28–31 hari) → 1, selain itu hari ÷ (365/12)."""
-    days = float(days)
-    return 1.0 if 28 <= days <= 31 else days / _MONTH_DAYS
 
 
 def ordering_cost_from_orders(order_qtys, unit_price) -> float | None:
@@ -378,8 +372,9 @@ class CostService:
             ss, buffer = levels.get(str(material_id), (0.0, 0.0))
             demand = eoq_requirement_series(series, ss, buffer)
             eoq = choose_eoq(demand, days, method, price, cost.holding_rate_pct, cost)
-            ordering += eoq.ordering_cost
-            holding += eoq.holding_cost
+            # MISSING_COST (6 Des 2026) → biaya material ini tidak dihitung (None), dilewati.
+            ordering += eoq.ordering_cost or 0.0
+            holding += eoq.holding_cost or 0.0
         return _dec(ordering), _dec(holding)
 
     async def _require_run(self, user_id: str, run_id: str):

@@ -50,12 +50,12 @@ def _clear():
 def _override_cost(run):
     app.dependency_overrides[get_cost_service] = lambda: CostService(
         forecast_repo=CostForecastRepo(run, [SimpleNamespace(product_id="P1", status="COMPLETED", forecast_data=[])]),
-        reorder_repo=FakeReorderRepo([_rec("M1", 80, 0, 80)]),
+        reorder_repo=FakeReorderRepo([_rec("M1", 240, 0, 240)]),
         demand_repo=CostDemandRepo({"P1": [_cost_demand_row("SKU1", f"2026-0{i}-01", 10) for i in (1, 2, 3)]}),
         boms=FakeBomRepo({"P1": [SimpleNamespace(product_id="P1", material_id="M1", qty_per_unit=1)]}),
         products=CostProductRepo([SimpleNamespace(id="P1", code="SKU1")]),
         ordering_cost=100,
-        holding_cost=0,
+        holding_cost=1000,  # 6 Des 2026: H = 0 → biaya belum lengkap; H besar → pesan tiap periode
     )
 
 
@@ -80,8 +80,8 @@ async def test_cost_summary_ok(client):
     res = await client.get("/api/v1/forecast/runs/r1/cost-summary", headers=_headers())
     assert res.status_code == 200
     data = res.json()["data"]
-    assert Decimal(data["total_inventory_cost"]) == Decimal("80")
-    assert Decimal(data["baseline_inventory_cost"]) == Decimal("100")
+    assert Decimal(data["total_inventory_cost"]) == Decimal("240")
+    assert Decimal(data["baseline_inventory_cost"]) == Decimal("300")  # 3 pesanan × S=100
     assert Decimal(data["savings_pct"]) == Decimal("20")
     # Fase 10.6 — field tambahan (additive)
     assert data["cost_source"] == "env"
@@ -89,7 +89,7 @@ async def test_cost_summary_ok(client):
     assert Decimal(data["purchase_cost"]) == Decimal("0")
     assert data["n_materials_without_price"] == 0
     # 23 Nov 2026 — rincian TIC baseline untuk tab Evaluasi usulan inventory
-    assert Decimal(data["baseline_ordering_cost"]) == Decimal("100")
+    assert Decimal(data["baseline_ordering_cost"]) == Decimal("300")
     assert Decimal(data["baseline_holding_cost"]) == Decimal("0")
 
 
