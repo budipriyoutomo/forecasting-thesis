@@ -1517,3 +1517,15 @@ existing (hanya baris KBY yang punya planning) 1× — perbandingan existing vs 
 - Baris `demand_history` tidak diubah/dihapus (AGENTS.md §6) — hasil berupa objek baru (`DemandRow`).
   Detail per upload (`list_by_upload_session`) tetap menampilkan baris mentah.
 - Run lama yang dilatih dari histori dobel **tidak** dihitung ulang otomatis — buat forecast run baru.
+
+## Inventory Turnover dalam Hari di Evaluasi Inventory (13 Des 2026, revisi thesis)
+Revisi: keterangan inventory turnover di langkah "4. Evaluasi usulan inventory" terbalik terhadap thesis —
+thesis mendefinisikan turnover dalam **hari** (REVISI_V2 §3.9: rata-rata persediaan ÷ rata-rata pemakaian
+per hari; makin kecil makin baik), sedangkan langkah ini menampilkan rasio kali (Σ pemakaian ÷ rata-rata
+persediaan; makin besar makin baik).
+- **Keputusan**: ringkasan & rincian per material memakai `inventory_days` (format "hari",
+  `higherIsBetter: false`). Hanya membalik label pada rasio kali ditolak — badge jadi salah konsep.
+- Backend tidak berubah: `inventory_turnover` (rasio) & `inventory_days` tetap dihitung dan dipakai di
+  dashboard/ekspor; definisi rasio (§Fase 7) tidak diganti.
+- Catatan interpretasi: skenario yang sering stockout punya persediaan rata-rata rendah → hari kecil;
+  baca bersama stockout rate & fulfilment rate.

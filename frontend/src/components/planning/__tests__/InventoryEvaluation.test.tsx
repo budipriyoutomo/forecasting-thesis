@@ -12,10 +12,10 @@ const metric = (over: Partial<InventoryMetric>): InventoryMetric => ({
 
 // Rata-rata material: β existing (0,8 + 0,9)/2 = 0,85 → usulan (1 + 0,96)/2 = 0,98
 const METRICS: InventoryMetric[] = [
-  metric({ scope: "baseline", fill_rate: "0.8", service_level: "0.75", stock_out_rate: "0.25", inventory_turnover: "2", shortage_cost: "500000" }),
-  metric({ scope: "baseline", target_id: "m2", fill_rate: "0.9", service_level: "0.75", stock_out_rate: "0.25", inventory_turnover: "3", shortage_cost: "100000" }),
-  metric({ target_id: "m1", fill_rate: "1", stock_out_rate: "0", inventory_turnover: "4" }),
-  metric({ target_id: "m2", fill_rate: "0.96", service_level: "0.75", stock_out_rate: "0.25", inventory_turnover: "5", shortage_cost: "20000" }),
+  metric({ scope: "baseline", fill_rate: "0.8", service_level: "0.75", stock_out_rate: "0.25", inventory_turnover: "2", inventory_days: "30", shortage_cost: "500000" }),
+  metric({ scope: "baseline", target_id: "m2", fill_rate: "0.9", service_level: "0.75", stock_out_rate: "0.25", inventory_turnover: "3", inventory_days: "20", shortage_cost: "100000" }),
+  metric({ target_id: "m1", fill_rate: "1", stock_out_rate: "0", inventory_turnover: "4", inventory_days: "15" }),
+  metric({ target_id: "m2", fill_rate: "0.96", service_level: "0.75", stock_out_rate: "0.25", inventory_turnover: "5", inventory_days: "10", shortage_cost: "20000" }),
   metric({ target_type: "product", target_id: "p1", fill_rate: "0.5" }), // level produk tidak ikut rata-rata material
 ];
 
@@ -57,9 +57,29 @@ describe("InventoryEvaluation — evaluasi usulan inventory", () => {
     expect(so.textContent).toContain("25%");
     expect(so.textContent).toContain("12,5%");
     expect(so.textContent).toMatch(/lebih baik/i); // turun = lebih baik
+  });
+
+  // 13 Des 2026 — revisi thesis: inventory turnover dalam HARI (rata-rata persediaan ÷ pemakaian/hari),
+  // makin kecil makin baik. Rasio kali (×) tidak lagi ditampilkan di langkah evaluasi.
+  it("inventory turnover (hari): rata-rata material, turun = lebih baik", () => {
+    renderIt();
     const to = rowOf(/inventory turnover/i);
-    expect(to.textContent).toContain("2,5×");
-    expect(to.textContent).toContain("4,5×");
+    expect(to.textContent).toContain("25 hari");
+    expect(to.textContent).toContain("12,5 hari");
+    expect(to.textContent).toMatch(/−12,5 hari/);
+    expect(to.textContent).toMatch(/lebih baik/i);
+    expect(to.textContent).toMatch(/pemakaian per hari/i);
+    expect(to.textContent).not.toContain("×");
+  });
+
+  it("inventory turnover (hari) naik → lebih buruk", () => {
+    render(
+      <InventoryEvaluation
+        metrics={[metric({ scope: "baseline", inventory_days: "10" }), metric({ inventory_days: "15" })]}
+        recommendations={[]} materials={MATERIALS} products={[]}
+      />,
+    );
+    expect(rowOf(/inventory turnover/i).textContent).toMatch(/lebih buruk/i);
   });
 
   it("holding cost, ordering cost, shortage cost & TIC existing vs usulan", () => {
@@ -77,6 +97,9 @@ describe("InventoryEvaluation — evaluasi usulan inventory", () => {
     expect(m1.textContent).toContain("100%");
     expect(m1.textContent).toContain("Rp 500.000");
     expect(m1.textContent).toContain("Rp 200.000");
+    expect(m1.textContent).toContain("30 hari"); // turnover E (hari)
+    expect(m1.textContent).toContain("15 hari"); // turnover U (hari)
+    expect(m1.textContent).not.toContain("×");
   });
 
   it("biaya belum tersedia → tampil — tanpa error", () => {

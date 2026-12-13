@@ -17,6 +17,8 @@ import type { ReorderRecommendation } from "@/types/reorder";
 // 28 Nov 2026 — basis proyeksi (cost_basis "projection"): biaya pesan = total kebutuhan (Σ MRP + SS +
 // buffer) × harga beli material (CR 1 Des 2026; sebelumnya Σ qty pembelian × harga),
 // biaya simpan = Σ stok akhir (dus) × tarif H (overhead + perawatan + depresiasi ÷ kapasitas gudang).
+// 13 Des 2026 — revisi thesis: inventory turnover ditampilkan dalam HARI (`inventory_days` = rata-rata
+// persediaan ÷ rata-rata pemakaian per hari), makin kecil makin baik — bukan rasio kali (×).
 
 const num = (v: string | number | null | undefined): number | null => {
   if (v === null || v === undefined || v === "") return null;
@@ -36,10 +38,10 @@ const mean = (values: (number | null)[]): number | null => {
 };
 
 const ratio = (v: number | null) => (v === null ? "—" : formatPercent(v * 100, 1));
-const times = (v: number | null) => (v === null ? "—" : `${formatNumber(v, 2)}×`);
+const days = (v: number | null) => (v === null ? "—" : `${formatNumber(v, 1)} hari`);
 const money = (v: number | null) => (v === null ? "—" : formatMoney(v));
 
-type Kind = "ratio" | "times" | "money";
+type Kind = "ratio" | "days" | "money";
 
 interface SummaryRow {
   label: string;
@@ -52,14 +54,14 @@ interface SummaryRow {
 }
 
 function formatValue(kind: Kind, v: number | null) {
-  return kind === "ratio" ? ratio(v) : kind === "times" ? times(v) : money(v);
+  return kind === "ratio" ? ratio(v) : kind === "days" ? days(v) : money(v);
 }
 
 function formatDiff(kind: Kind, diff: number) {
   const sign = diff > 0 ? "+" : diff < 0 ? "−" : "";
   const abs = Math.abs(diff);
   if (kind === "ratio") return `${sign}${formatNumber(abs * 100, 1)} pp`;
-  if (kind === "times") return `${sign}${formatNumber(abs, 2)}×`;
+  if (kind === "days") return `${sign}${formatNumber(abs, 1)} hari`;
   return `${sign}${formatMoney(abs)}`;
 }
 
@@ -128,12 +130,12 @@ export function InventoryEvaluation({ metrics, cost, recommendations, materials 
       proposed: avg("forecastiq", (m) => m.stock_out_rate),
     },
     {
-      label: "Inventory turnover",
-      hint: "pemakaian ÷ rata-rata persediaan, rata-rata material",
-      kind: "times",
-      higherIsBetter: true,
-      baseline: avg("baseline", (m) => m.inventory_turnover),
-      proposed: avg("forecastiq", (m) => m.inventory_turnover),
+      label: "Inventory turnover (hari)",
+      hint: "rata-rata persediaan ÷ rata-rata pemakaian per hari, rata-rata material — makin kecil makin baik",
+      kind: "days",
+      higherIsBetter: false,
+      baseline: avg("baseline", (m) => m.inventory_days),
+      proposed: avg("forecastiq", (m) => m.inventory_days),
     },
     {
       label: "Ordering cost (biaya pesan)",
@@ -266,8 +268,8 @@ export function InventoryEvaluation({ metrics, cost, recommendations, materials 
                   <TableHead className="text-right">Fulfilment rate U</TableHead>
                   <TableHead className="text-right">Stockout E</TableHead>
                   <TableHead className="text-right">Stockout U</TableHead>
-                  <TableHead className="text-right">Turnover E</TableHead>
-                  <TableHead className="text-right">Turnover U</TableHead>
+                  <TableHead className="text-right">Turnover (hari) E</TableHead>
+                  <TableHead className="text-right">Turnover (hari) U</TableHead>
                   {projection && <TableHead className="text-right">Ordering cost E</TableHead>}
                   <TableHead className="text-right">Ordering cost U</TableHead>
                   {projection && <TableHead className="text-right">Holding cost E</TableHead>}
@@ -286,7 +288,7 @@ export function InventoryEvaluation({ metrics, cost, recommendations, materials 
                       <TableCell className="whitespace-nowrap">{m ? `${m.code} — ${m.name}` : id}</TableCell>
                       {pair(id, (x) => x.fill_rate, ratio)}
                       {pair(id, (x) => x.stock_out_rate, ratio)}
-                      {pair(id, (x) => x.inventory_turnover, times)}
+                      {pair(id, (x) => x.inventory_days, days)}
                       {projection ? (
                         <>
                           <TableCell className="text-right tabular-nums">
