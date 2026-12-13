@@ -1550,3 +1550,13 @@ proyeksinya flat sehingga tidak menangkap tren.
 - Minimum data = `BACKTEST_MIN_PERIODS` (12), sama dengan SES. Urutan tabel format thesis: setelah SES.
 - Pengaturan yang sudah tersimpan (`enabled_methods` terisi) TIDAK otomatis mencentang metode baru —
   admin mencentang DES Brown/Holt di Pengaturan Forecast. Run lama tidak dihitung ulang.
+
+## Moving Average — Proyeksi Multi-Periode Rekursif (14 Des 2026, koreksi user)
+Revisi: proyeksi MA tidak bergerak — seluruh horizon bernilai sama (rata-rata n periode terakhir, flat).
+Hitungan manual user (YD01, window 6, Jul–Des 2025 → Jan–Des 2026) memakai cara rekursif: forecast
+periode sebelumnya ikut masuk window periode berikutnya, mis. Feb 2026 = rata-rata(Agu–Des 2025, F Jan 2026).
+- **Keputusan**: rumus `moving_average` diubah langsung menjadi rekursif (bukan metode baru) — flat adalah
+  bug terhadap rumus thesis, bukan varian metode. Periode pertama tidak berubah (rata-rata n periode terakhir).
+- Backtest memakai cara yang sama (prediksi holdout rekursif dari data train) sehingga MAD/MAPE/MFE
+  konsisten dengan proyeksi. Akibatnya metrik MA bisa berbeda dari run lama; run lama tidak dihitung ulang.
+- Test acuan: `test_proyeksi_rekursif_sesuai_hitungan_manual_yd01` (12 angka manual user, toleransi 0,001).

@@ -843,7 +843,7 @@ def get_enabled_methods(enabled: Iterable[str] | None = None) -> set[str]:
 
 | Metode | File | Ringkasan Implementasi (lihat Bab III thesis untuk detail rumus) |
 |---|---|---|
-| Moving Average | `moving_average_engine.py` | Fₜ₊₁ = rata-rata n periode terakhir; n dari Pengaturan Forecast (`forecast_settings.ma_window`, default 3, 1–12) |
+| Moving Average | `moving_average_engine.py` | Fₜ₊₁ = rata-rata n periode terakhir; n dari Pengaturan Forecast (`forecast_settings.ma_window`, default 3, 1–12). **13 Des 2026:** proyeksi multi-periode rekursif — forecast periode sebelumnya ikut masuk window periode berikutnya (bukan flat); backtest memakai cara yang sama |
 | Exponential Smoothing | `exponential_smoothing_engine.py` | Fₜ₊₁ = αDₜ + (1−α)Fₜ; α dari grid Pengaturan Forecast (`es_alpha_grid`, default thesis 0,01…0,99), dipilih dengan galat in-sample (`es_alpha_metric`, default MAD) terendah; proyeksi flat |
 | Double Exponential Smoothing (Brown) | `des_brown_engine.py` (kode `des_brown`) | S′ₜ = αDₜ + (1−α)S′ₜ₋₁; S″ₜ = αS′ₜ + (1−α)S″ₜ₋₁; aₜ = 2S′ₜ − S″ₜ; bₜ = α/(1−α)(S′ₜ − S″ₜ); Fₜ₊ₘ = aₜ + bₜ·m. Init S′₁ = S″₁ = D₁. α dari `es_alpha_grid`. Proyeksi < 0 → 0 |
 | Double Exponential Smoothing (Holt) | `des_holt_engine.py` (kode `des_holt`) | Lₜ = αDₜ + (1−α)(Lₜ₋₁ + Tₜ₋₁); Tₜ = β(Lₜ − Lₜ₋₁) + (1−β)Tₜ₋₁; Fₜ₊ₘ = Lₜ + Tₜ·m. Init L₁ = D₁, T₁ = D₂ − D₁. α & β = seluruh kombinasi `es_alpha_grid` (grid β = grid α), galat dinilai mulai t = 3. Proyeksi < 0 → 0 |

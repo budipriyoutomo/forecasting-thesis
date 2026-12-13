@@ -62,3 +62,46 @@ def test_window_lebih_panjang_dari_data_train_memakai_seluruh_data():
     df = _monthly_df([10.0, 20.0, 30.0, 40.0])
     res = forecast_moving_average(df, horizon=1, options=EngineOptions(ma_window=12))
     assert res.forecast[0].value == pytest.approx(25.0)
+
+
+# ── Proyeksi rekursif (13 Des 2026): forecast periode sebelumnya ikut dirata-rata ──
+
+
+def test_proyeksi_rekursif_sesuai_hitungan_manual_yd01():
+    """Data YD01 Jul–Des 2025, window 6 → Jan–Des 2026 sesuai hitungan manual user."""
+    aktual = [471.024, 565.200, 423.912, 47.112, 141.312, 235.512]
+    df = _monthly_df([300.0] * 12 + aktual)
+    res = forecast_moving_average(df, horizon=12, options=EngineOptions(ma_window=6))
+    expected = [
+        314.012, 287.843, 241.617, 211.235, 238.589, 254.801,
+        258.016, 248.684, 242.157, 242.247, 247.416, 248.887,
+    ]
+    assert [pt.value for pt in res.forecast] == pytest.approx(expected, abs=1e-3)
+
+
+def test_proyeksi_tidak_flat_bila_data_bervariasi():
+    df = _monthly_df([float(v) for v in range(1, 19)])  # 1..18
+    res = forecast_moving_average(df, horizon=3)
+    f1 = (16 + 17 + 18) / 3
+    f2 = (17 + 18 + f1) / 3
+    f3 = (18 + f1 + f2) / 3
+    assert [pt.value for pt in res.forecast] == pytest.approx([f1, f2, f3])
+
+
+def test_backtest_juga_rekursif():
+    from app.services.forecasting.metrics import train_test_split_series
+    from app.services.forecasting.preprocessing import to_period_series
+
+    values = [float(v) for v in range(1, 19)]
+    df = _monthly_df(values)
+    series = to_period_series(df)
+    train, test = train_test_split_series(series, 3)
+    hist = list(train.to_numpy()[-3:])
+    preds = []
+    for _ in range(len(test)):
+        p = sum(hist[-3:]) / 3
+        preds.append(p)
+        hist.append(p)
+    mad = sum(abs(a - p) for a, p in zip(test.to_numpy(), preds)) / len(preds)
+    res = forecast_moving_average(df, horizon=3)
+    assert res.mad == pytest.approx(mad)
