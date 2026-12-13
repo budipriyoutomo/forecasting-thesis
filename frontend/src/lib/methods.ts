@@ -2,6 +2,8 @@
 export const METHOD_LABELS: Record<string, string> = {
   moving_average: "Moving Average",
   exponential_smoothing: "Exponential Smoothing",
+  des_brown: "Double Exponential Smoothing (Brown)",
+  des_holt: "Double Exponential Smoothing (Holt)",
   random_forest: "Random Forest",
   xgboost: "XGBoost",
   lstm: "LSTM",

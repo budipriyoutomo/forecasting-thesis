@@ -14,6 +14,8 @@ from typing import Callable
 
 import pandas as pd
 
+from app.services.forecasting.engines.des_brown_engine import forecast_des_brown
+from app.services.forecasting.engines.des_holt_engine import forecast_des_holt
 from app.services.forecasting.engines.exponential_smoothing_engine import (
     forecast_exponential_smoothing,
 )
@@ -32,6 +34,9 @@ from app.services.forecasting.types import EngineResult
 MODEL_REGISTRY: dict[str, Callable[[pd.DataFrame, int], EngineResult]] = {
     "moving_average": forecast_moving_average,
     "exponential_smoothing": forecast_exponential_smoothing,
+    # 13 Des 2026 — Double Exponential Smoothing (SES tetap ada; pilih lewat centang metode)
+    "des_brown": forecast_des_brown,
+    "des_holt": forecast_des_holt,
     "random_forest": forecast_random_forest,
     "xgboost": forecast_xgboost,
     "lstm": forecast_lstm,

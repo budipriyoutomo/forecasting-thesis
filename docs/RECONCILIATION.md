@@ -1529,3 +1529,24 @@ persediaan; makin besar makin baik).
   dashboard/ekspor; definisi rasio (§Fase 7) tidak diganti.
 - Catatan interpretasi: skenario yang sering stockout punya persediaan rata-rata rendah → hari kecil;
   baca bersama stockout rate & fulfilment rate.
+
+## Double Exponential Smoothing — Brown & Holt sebagai Metode Baru (13 Des 2026, keputusan user)
+Revisi: Exponential Smoothing diganti ke Double Exponential Smoothing (DES). SES (`exponential_smoothing`)
+proyeksinya flat sehingga tidak menangkap tren.
+- **Keputusan (Cara A)**: DES ditambahkan sebagai DUA metode baru — `des_brown` (satu parameter α) dan
+  `des_holt` (α & β) — bukan mengganti rumus SES. User memilih lewat centang metode di Pengaturan Forecast
+  (`enabled_methods`) dan meng-uncheck SES. Alasan: run lama yang tercatat `exponential_smoothing` tetap
+  sesuai rumusnya (tidak ada perubahan definisi diam-diam, larangan #16), varian bisa dibandingkan dalam satu
+  run, dan bisa kembali ke SES tanpa deploy. Kode ≤ 30 karakter (`forecast_results.method_used`).
+- **Grid**: grid β Holt = grid α (keputusan user) → memakai `es_alpha_grid` yang sama (default thesis
+  0,01/0,05/0,15/0,2/0,8/0,95/0,99); Holt mencoba seluruh kombinasi α × β (49 kombinasi default).
+  Metrik pemilihan = `es_alpha_metric` (default MAD). Tidak ada kolom/migrasi baru.
+- **Inisialisasi** (thesis tidak menentukan → default umum, keputusan user):
+  Brown S′₁ = S″₁ = D₁; Holt L₁ = D₁, T₁ = D₂ − D₁.
+- **Galat pemilihan parameter** (in-sample one-step): Brown mulai t = 2 (seperti SES); Holt mulai t = 3
+  karena F₂ = L₁ + T₁ = D₂ selalu tepat akibat inisialisasi (bila ikut dinilai, galat bias ke nol).
+- **Backtest & proyeksi** mengikuti tren: Fₜ₊ₘ = aₜ + bₜ·m (Brown) / Lₜ + Tₜ·m (Holt), bukan flat.
+  Nilai negatif dipotong ke 0 (demand tidak mungkin negatif) — berlaku juga pada prediksi backtest.
+- Minimum data = `BACKTEST_MIN_PERIODS` (12), sama dengan SES. Urutan tabel format thesis: setelah SES.
+- Pengaturan yang sudah tersimpan (`enabled_methods` terisi) TIDAK otomatis mencentang metode baru —
+  admin mencentang DES Brown/Holt di Pengaturan Forecast. Run lama tidak dihitung ulang.

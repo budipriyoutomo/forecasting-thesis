@@ -126,7 +126,7 @@ Planner override (FR-5) dapat menyentuh dua titik dalam alur ini: hasil forecast
 - FR-3.6 **[CHANGED]** Metode yang gagal saat fit/backtest di mode otomatis **dikecualikan dari perbandingan** dan run tetap lanjut dengan metode yang tersisa. Jika **semua** metode gagal → `MODEL_SELECTION_FAILED`. (Fallback berurutan versi v2.0 tidak berlaku — tidak ada urutan skor untuk di-fallback-i.)
 - FR-3.7 User dapat melihat metode yang dipakai per item dan (opsional) memicu ulang forecast dengan metode berbeda secara manual.
 - FR-3.8 **[CHANGED]** Daftar metode aktif dan metrik yang ditampilkan dikonfigurasi admin lewat master data **Pengaturan Forecast** (menu Master Data → Pengaturan Forecast) tanpa mengubah kode maupun env (Fase 11.2a). Metode aktif = kandidat mode otomatis sekaligus pilihan mode manual; minimal satu metode.
-- FR-3.9 **[CHANGED]** **Sebelum menjalankan forecast** (belum generate), user dapat memilih mode: **"Bandingkan Otomatis (Direkomendasikan)"** — sistem membandingkan seluruh metode aktif — atau **memilih metode secara manual** dari daftar metode yang tersedia (Moving Average / Exponential Smoothing / Random Forest / XGBoost / LSTM) untuk run tersebut.
+- FR-3.9 **[CHANGED]** **Sebelum menjalankan forecast** (belum generate), user dapat memilih mode: **"Bandingkan Otomatis (Direkomendasikan)"** — sistem membandingkan seluruh metode aktif — atau **memilih metode secara manual** dari daftar metode yang tersedia (Moving Average / Exponential Smoothing / Double Exponential Smoothing Brown / Holt / Random Forest / XGBoost / LSTM) untuk run tersebut.
 - FR-3.10 **[CHANGED]** Jika user memilih metode manual, sistem **langsung memakai metode itu** (tanpa perbandingan), tapi tetap menjalankan backtest untuk melaporkan MAD/MFE/MSE/MAPE dan tetap menghasilkan penjelasan bahasa natural — supaya user tetap tahu seberapa akurat pilihannya secara historis.
 - FR-3.11 Jika metode manual yang dipilih gagal dijalankan (mis. data tidak cukup untuk metode itu), sistem mengembalikan error yang jelas (`UNSUPPORTED_FORECAST_METHOD` atau `MODEL_SELECTION_FAILED`), bukan diam-diam pindah ke metode lain — karena user sudah memilih secara sadar.
 
@@ -231,6 +231,8 @@ Planner override (FR-5) dapat menyentuh dua titik dalam alur ini: hasil forecast
 |---|---|---|---|
 | Baseline konvensional | Moving Average | Window diatur di Pengaturan Forecast (`ma_window`, default 3, 1–12) | MVP |
 | Baseline konvensional | Exponential Smoothing | Pembanding klasik untuk metode ML | MVP |
+| Baseline konvensional | Double Exponential Smoothing (Brown) | **[NEW 13 Des 2026]** Satu parameter α; menangkap tren (SES proyeksinya flat). Kode `des_brown` | Aktif bila dicentang |
+| Baseline konvensional | Double Exponential Smoothing (Holt) | **[NEW 13 Des 2026]** Dua parameter α & β (grid β = grid α). Kode `des_holt` | Aktif bila dicentang |
 | Machine Learning | Random Forest | Regressor atas fitur lag | MVP |
 | Machine Learning | XGBoost | Regressor atas fitur lag | MVP |
 | Machine Learning | LSTM | Butuh histori lebih panjang (`LSTM_MIN_PERIODS`, default 24) dan TensorFlow | MVP — TensorFlow aktif di `requirements.txt` sejak 24 Nov 2026 (Python ≤ 3.13: image & CI). Bila gagal (mis. TF tak terpasang), LSTM tetap tampil di hasil run dengan status gagal + alasannya |

@@ -38,6 +38,8 @@ _TIE_DECIMALS = 6
 METHOD_LABELS = {
     "moving_average": "Moving Average",
     "exponential_smoothing": "Exponential Smoothing",
+    "des_brown": "Double Exponential Smoothing (Brown)",
+    "des_holt": "Double Exponential Smoothing (Holt)",
     "random_forest": "Random Forest",
     "xgboost": "XGBoost",
     "lstm": "LSTM",

@@ -52,8 +52,9 @@ def test_matriks_dua_produk_dua_metode_urutan_thesis():
     ]
     out = build_method_comparison(results, DEFAULT_CRITERIA)
 
-    assert THESIS_METHOD_ORDER[:5] == [
+    assert THESIS_METHOD_ORDER == [
         "random_forest", "lstm", "xgboost", "moving_average", "exponential_smoothing",
+        "des_brown", "des_holt",  # 13 Des 2026 — DES setelah SES
     ]
     assert [m["method"] for m in out["methods"]] == ["random_forest", "moving_average"]
     assert out["periods"] == [P1, P2]

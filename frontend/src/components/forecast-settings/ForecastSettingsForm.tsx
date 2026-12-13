@@ -229,7 +229,7 @@ export function ForecastSettingsForm({
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-1 text-sm font-medium">Exponential Smoothing</legend>
+        <legend className="mb-1 text-sm font-medium">Exponential Smoothing (SES &amp; DES)</legend>
         <label className="flex flex-col gap-1 text-sm">
           <span>Grid α (dicoba satu per satu)</span>
           <input
@@ -240,6 +240,7 @@ export function ForecastSettingsForm({
           />
           <span className="text-xs text-muted-foreground">
             Default thesis: {THESIS_ALPHA_GRID.join(", ")}. Pisahkan dengan koma + spasi atau titik koma.
+            Dipakai untuk α SES & DES Brown, serta α & β DES Holt (seluruh kombinasi α × β).
           </span>
         </label>
         {!alphaGrid && <p className="text-sm text-destructive">Setiap α harus angka antara 0 dan 1.</p>}

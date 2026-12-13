@@ -36,6 +36,8 @@ THESIS_METHOD_ORDER = [
     "xgboost",
     "moving_average",
     "exponential_smoothing",
+    "des_brown",
+    "des_holt",
 ]
 
 _METRICS = ("mad", "mape", "mfe")  # urutan kolom sketsa thesis

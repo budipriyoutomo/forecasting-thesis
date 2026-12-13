@@ -143,6 +143,8 @@ forecastiq/
 │   │   │   │       ├── README.md           ← kontrak base_engine, cara tambah engine baru
 │   │   │   │       ├── moving_average_engine.py
 │   │   │   │       ├── exponential_smoothing_engine.py
+│   │   │   │       ├── des_brown_engine.py     ← Double Exponential Smoothing Brown (13 Des 2026)
+│   │   │   │       ├── des_holt_engine.py      ← Double Exponential Smoothing Holt (13 Des 2026)
 │   │   │   │       ├── random_forest_engine.py
 │   │   │   │       ├── xgboost_engine.py
 │   │   │   │       ├── lstm_engine.py
@@ -281,7 +283,7 @@ forecastiq/
 | id | UUID | PK |
 | run_id | UUID FK → forecast_runs | |
 | product_id | UUID FK → products ON DELETE SET NULL | |
-| method_used | VARCHAR(30), nullable | moving_average / exponential_smoothing / random_forest / xgboost / lstm. Mode manual = metode yang diminta. Mode otomatis = **metode terbaik pilihan sistem** (sejak 23 Nov 2026, §6.1b; run Fase 11.15 = NULL). Planner bisa mengganti lewat `overrides` (§6.1a) |
+| method_used | VARCHAR(30), nullable | moving_average / exponential_smoothing / des_brown / des_holt / random_forest / xgboost / lstm. Mode manual = metode yang diminta. Mode otomatis = **metode terbaik pilihan sistem** (sejak 23 Nov 2026, §6.1b; run Fase 11.15 = NULL). Planner bisa mengganti lewat `overrides` (§6.1a) |
 | selection_mode | VARCHAR(10) | `auto` (comparative) / `manual` |
 | candidates_evaluated | JSONB | `[{method, mad, mfe, mse, mape, mase, forecast, explanation, feature_importance, hyperparameters}]` — semua metode yang dijalankan. `forecast` (deret per metode) sejak Fase 11.15 — dipakai saat planner memilih metode; run lama tanpa `forecast` tidak bisa ganti metode |
 | mad / mfe / mse / mape | NUMERIC, nullable | metrik akurasi metode terpilih |
@@ -804,6 +806,8 @@ def mape(actual: np.ndarray, forecast: np.ndarray) -> float:
 # registry.py
 from app.services.forecasting.engines.moving_average_engine import forecast_moving_average
 from app.services.forecasting.engines.exponential_smoothing_engine import forecast_exponential_smoothing
+from app.services.forecasting.engines.des_brown_engine import forecast_des_brown
+from app.services.forecasting.engines.des_holt_engine import forecast_des_holt
 from app.services.forecasting.engines.random_forest_engine import forecast_random_forest
 from app.services.forecasting.engines.xgboost_engine import forecast_xgboost
 from app.services.forecasting.engines.lstm_engine import forecast_lstm
@@ -816,6 +820,8 @@ from app.services.forecasting.engines.lstm_engine import forecast_lstm
 MODEL_REGISTRY: dict[str, Callable[[pd.DataFrame, int], EngineResult]] = {
     "moving_average": forecast_moving_average,
     "exponential_smoothing": forecast_exponential_smoothing,
+    "des_brown": forecast_des_brown,   # 13 Des 2026 — Double Exponential Smoothing (Brown)
+    "des_holt": forecast_des_holt,     # 13 Des 2026 — Double Exponential Smoothing (Holt)
     "random_forest": forecast_random_forest,
     "xgboost": forecast_xgboost,
     "lstm": forecast_lstm,
@@ -838,7 +844,9 @@ def get_enabled_methods(enabled: Iterable[str] | None = None) -> set[str]:
 | Metode | File | Ringkasan Implementasi (lihat Bab III thesis untuk detail rumus) |
 |---|---|---|
 | Moving Average | `moving_average_engine.py` | Fₜ₊₁ = rata-rata n periode terakhir; n dari Pengaturan Forecast (`forecast_settings.ma_window`, default 3, 1–12) |
-| Exponential Smoothing | `exponential_smoothing_engine.py` | Fₜ₊₁ = αDₜ + (1−α)Fₜ; α di-tuning dengan grid 0,1–0,9 saat backtest, pilih α dengan MAPE terendah |
+| Exponential Smoothing | `exponential_smoothing_engine.py` | Fₜ₊₁ = αDₜ + (1−α)Fₜ; α dari grid Pengaturan Forecast (`es_alpha_grid`, default thesis 0,01…0,99), dipilih dengan galat in-sample (`es_alpha_metric`, default MAD) terendah; proyeksi flat |
+| Double Exponential Smoothing (Brown) | `des_brown_engine.py` (kode `des_brown`) | S′ₜ = αDₜ + (1−α)S′ₜ₋₁; S″ₜ = αS′ₜ + (1−α)S″ₜ₋₁; aₜ = 2S′ₜ − S″ₜ; bₜ = α/(1−α)(S′ₜ − S″ₜ); Fₜ₊ₘ = aₜ + bₜ·m. Init S′₁ = S″₁ = D₁. α dari `es_alpha_grid`. Proyeksi < 0 → 0 |
+| Double Exponential Smoothing (Holt) | `des_holt_engine.py` (kode `des_holt`) | Lₜ = αDₜ + (1−α)(Lₜ₋₁ + Tₜ₋₁); Tₜ = β(Lₜ − Lₜ₋₁) + (1−β)Tₜ₋₁; Fₜ₊ₘ = Lₜ + Tₜ·m. Init L₁ = D₁, T₁ = D₂ − D₁. α & β = seluruh kombinasi `es_alpha_grid` (grid β = grid α), galat dinilai mulai t = 3. Proyeksi < 0 → 0 |
 | Random Forest | `random_forest_engine.py` | `RandomForestRegressor(n_estimators=100, max_depth=10)`, fitur: lag_1, lag_7 (bila data cukup), bulan, hari |
 | XGBoost | `xgboost_engine.py` | `XGBRegressor`, fitur: lag_1/7/30 + kalender (tahun, bulan, hari, minggu ISO), hyperparameter tuning via `GridSearchCV` (n_estimators, max_depth, learning_rate) |
 | LSTM | `lstm_engine.py` | Min-Max scaling, sequence window 12 periode, arsitektur 2× `LSTM(units=50)` + `Dense(1)`, optimizer Adam, loss MSE, `epochs=100, batch_size=32` |

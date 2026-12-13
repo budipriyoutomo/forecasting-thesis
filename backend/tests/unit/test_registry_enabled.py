@@ -25,3 +25,14 @@ def test_tidak_lagi_membaca_env():
     from app.config import get_settings
 
     assert not hasattr(get_settings(), "FORECAST_ENGINES_ENABLED")
+
+
+def test_double_exponential_smoothing_brown_dan_holt_terdaftar():
+    # 13 Des 2026 — DES sebagai metode baru (SES tetap ada, tinggal di-uncheck)
+    from app.services.forecasting.selection import method_label
+
+    for code in ("des_brown", "des_holt", "exponential_smoothing"):
+        assert code in registry.available_methods()
+        assert len(code) <= 30  # forecast_results.method_used VARCHAR(30)
+    assert method_label("des_brown") == "Double Exponential Smoothing (Brown)"
+    assert method_label("des_holt") == "Double Exponential Smoothing (Holt)"

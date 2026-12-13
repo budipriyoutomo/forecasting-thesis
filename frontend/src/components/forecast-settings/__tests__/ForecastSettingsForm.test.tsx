@@ -157,6 +157,26 @@ describe("ForecastSettingsForm", () => {
     );
   });
 
+  // 13 Des 2026 — DES Brown/Holt metode terpisah; grid α juga dipakai α DES & β Holt
+  it("metode DES Brown & Holt berlabel jelas, grid α berlaku juga untuk DES", async () => {
+    const onSubmit = vi.fn();
+    render(
+      <ForecastSettingsForm
+        initial={{ enabled_methods: ["exponential_smoothing"] }}
+        available={[...AVAILABLE, "des_brown", "des_holt"]}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /^exponential smoothing$/i }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /double exponential smoothing \(holt\)/i }));
+    expect(screen.getByRole("checkbox", { name: /double exponential smoothing \(brown\)/i })).toBeDefined();
+    expect(screen.getByText(/α & β DES Holt/i)).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: /simpan/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ enabled_methods: ["des_holt"] }));
+  });
+
   it("grid α di luar (0, 1) ditolak", async () => {
     render(
       <ForecastSettingsForm initial={{ enabled_methods: null }} available={AVAILABLE} onSubmit={vi.fn()} />,

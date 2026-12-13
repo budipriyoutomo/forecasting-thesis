@@ -51,7 +51,9 @@ def forecast_<method>(df: pd.DataFrame, horizon: int) -> EngineResult:
 | Metode | File | Fungsi | Minimum data | Catatan |
 |---|---|---|---|---|
 | Moving Average | `moving_average_engine.py` | `forecast_moving_average` | `BACKTEST_MIN_PERIODS` (12) | window `options.ma_window` (Pengaturan Forecast, default 3) |
-| Exponential Smoothing | `exponential_smoothing_engine.py` | `forecast_exponential_smoothing` | 12 | SES manual, α tuned grid 0.1–0.9 |
+| Exponential Smoothing | `exponential_smoothing_engine.py` | `forecast_exponential_smoothing` | 12 | SES manual, α dari `options.es_alpha_grid` (grid thesis) |
+| Double Exponential Smoothing (Brown) | `des_brown_engine.py` | `forecast_des_brown` | 12 | manual, α dari `es_alpha_grid`, init S′₁ = S″₁ = D₁, proyeksi ≥ 0 |
+| Double Exponential Smoothing (Holt) | `des_holt_engine.py` | `forecast_des_holt` | 12 | manual, α × β dari `es_alpha_grid`, init L₁ = D₁, T₁ = D₂ − D₁, proyeksi ≥ 0 |
 | Random Forest | `random_forest_engine.py` | `forecast_random_forest` | 12 | fitur lag [1,12] + bulan, rekursif |
 | XGBoost | `xgboost_engine.py` | `forecast_xgboost` | 12 | fitur lag [1,2,12] + bulan, rekursif |
 | LSTM | `lstm_engine.py` | `forecast_lstm` | `LSTM_MIN_PERIODS` (24) | TF lazy-import (`tensorflow` aktif di requirements utk Python ≤ 3.13); bila TF absen → dikecualikan dari pemilihan, alasan tercatat di `selection_analysis.failed_methods` & tampil di run. Training di child process (`_isolation.py`): crash/OOM/timeout tidak mematikan worker |
