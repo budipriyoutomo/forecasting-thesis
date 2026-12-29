@@ -85,6 +85,8 @@ class ForecastRunListItem(BaseModel):
     n_failed: int = 0
     n_pending_selection: int = 0
     has_planning: bool = False
+    # 30 Des 2026 — kode variabel eksternal yang dipakai metode BERLAKU (gabungan semua produk).
+    external_variables: list[str] = []
 
 
 class MethodSelectionRequest(BaseModel):

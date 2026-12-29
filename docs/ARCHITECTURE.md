@@ -494,7 +494,7 @@ GET    /api/v1/uploads/{session_id}/rows  # detail data demand tersimpan (7 Des 
                                            #   rows[]: product_code, period, forecast_existing, planning, actual, is_registered
 
 POST   /api/v1/forecast/runs              # trigger forecast run (horizon, method opsional)
-GET    /api/v1/forecast/runs                  # daftar SEMUA run (semua user, CR v3.5 §3.4), terbaru dulu (?limit=, maks 200) + `created_by` (nama, fallback email) — 20 Nov 2026; CR v3.6 §1 + n_products, n_completed, n_failed, n_pending_selection, has_planning (ada proyeksi stok)
+GET    /api/v1/forecast/runs                  # daftar SEMUA run (semua user, CR v3.5 §3.4), terbaru dulu (?limit=, maks 200) + `created_by` (nama, fallback email) — 20 Nov 2026; CR v3.6 §1 + n_products, n_completed, n_failed, n_pending_selection, has_planning (ada proyeksi stok); + external_variables (30 Des 2026: kode variabel eksternal yang dipakai metode berlaku, gabungan semua produk)
 GET    /api/v1/forecast/runs/{run_id}         # CR v3.6 §7: tiap result + `history` [{date,value}] (≤24 periode terakhir, snapshot saat run, disimpan di metrics JSONB) & `status_reason` (alasan gagal)
 GET    /api/v1/products/demand-coverage       # CR v3.6 §5 — [{product_id, n_periods, last_period}] cakupan histori demand per produk (pemilihan produk sebelum run)
 GET    /api/v1/forecast/results?product_id=...

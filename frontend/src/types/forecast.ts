@@ -124,6 +124,8 @@ export interface ForecastRunListItem {
   n_pending_selection?: number;
   /** Sudah menjalankan pipeline perencanaan (ada proyeksi stok). */
   has_planning?: boolean;
+  /** Kode variabel eksternal yang dipakai metode berlaku (gabungan semua produk). */
+  external_variables?: string[];
 }
 
 export interface MethodSelectionInput {

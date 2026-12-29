@@ -44,6 +44,7 @@ from app.services.forecast_selection_service import (
     PENDING,
     ForecastSelectionService,
     SelectedResult,
+    used_external_variables,
 )
 from app.services.forecast_settings_service import ForecastSettingsService
 
@@ -141,7 +142,8 @@ async def list_forecast_runs(
     data = []
     for r, created_by in await service.list_runs(limit):
         # CR v3.6 §1 — counts lewat ForecastSelectionService (pilihan planner diterapkan).
-        counts = _summary(r, await selection.list_results(str(r.id)))
+        results = await selection.list_results(str(r.id))
+        counts = _summary(r, results)
         data.append(
             ForecastRunListItem(
                 run_id=str(r.id),
@@ -155,6 +157,7 @@ async def list_forecast_runs(
                 n_failed=counts["n_failed"],
                 n_pending_selection=counts["n_pending_selection"],
                 has_planning=await selection.has_planning(str(r.id)),
+                external_variables=used_external_variables(results),
             ).model_dump()
         )
     return {"success": True, "data": data}

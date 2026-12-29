@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ForecastRunsPage from "@/app/(dashboard)/forecast/page";
@@ -42,6 +42,31 @@ describe("ForecastRunsPage (CR v3.6 §1)", () => {
     expect(screen.getByText("Belum")).toBeDefined();
     expect(screen.getByRole("link", { name: /buka run abcdef12/i }).getAttribute("href")).toBe("/forecast/runs/abcdef12-0000");
     expect(screen.getByRole("link", { name: /forecast baru/i }).getAttribute("href")).toBe("/forecast/new");
+  });
+
+  it("kolom variabel eksternal tepat di kanan Perencanaan; daftar lengkap lewat klik", async () => {
+    const codes = ["curah_hujan", "gt_yogurt", "promo", "suhu"];
+    vi.spyOn(api.forecast, "listRuns").mockResolvedValue({
+      success: true, data: [{ ...RUN, external_variables: codes }],
+    } as never);
+    renderPage();
+
+    await screen.findByText("Planner A");
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers[headers.indexOf("Perencanaan") + 1]).toBe("Variabel eksternal");
+    expect(screen.getByText("curah_hujan, gt_yogurt")).toBeDefined();
+    expect(screen.queryByText("suhu")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /lihat semua 4 variabel eksternal/i }));
+    for (const code of codes) expect(await screen.findByText(code)).toBeDefined();
+  });
+
+  it("run tanpa variabel eksternal → Tidak ada", async () => {
+    vi.spyOn(api.forecast, "listRuns").mockResolvedValue({
+      success: true, data: [{ ...RUN, external_variables: [] }],
+    } as never);
+    renderPage();
+    expect(await screen.findByText("Tidak ada")).toBeDefined();
   });
 
   it("viewer tidak melihat tombol Forecast baru", async () => {

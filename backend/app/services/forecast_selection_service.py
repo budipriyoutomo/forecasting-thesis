@@ -45,6 +45,15 @@ def _selectable(result) -> dict[str, dict]:
     return {c["method"]: c for c in (result.candidates_evaluated or []) if c.get("forecast")}
 
 
+def used_external_variables(results) -> list[str]:
+    """Kode variabel eksternal yang dipakai metode BERLAKU: gabungan unik lintas produk, urut abjad.
+
+    Metode tanpa variabel eksternal (MA/ES/DES) & run lama tanpa `exog_used` → tidak menyumbang."""
+    return sorted(
+        {str(code) for r in results for code in (r.hyperparameters or {}).get("exog_used") or []}
+    )
+
+
 class SelectedResult:
     """View read-only atas `ForecastResult` dengan metode berlaku diterapkan.
 

@@ -7,9 +7,45 @@ import { useMemo } from "react";
 import { DataTable } from "@/components/common/DataTable";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatDateTime } from "@/lib/format";
 import { runStatus } from "@/lib/status";
 import type { ForecastRunListItem } from "@/types/forecast";
+
+const EXOG_PREVIEW = 2;
+
+// Satu run bisa memakai 20+ variabel: tampilkan beberapa, daftar lengkap di popover.
+function ExternalVariablesCell({ codes }: { codes?: string[] }) {
+  if (!codes) return "—";
+  if (codes.length === 0) return <span className="text-sm text-muted-foreground">Tidak ada</span>;
+  return (
+    <span className="flex flex-col items-start">
+      <span className="whitespace-nowrap font-mono text-xs">{codes.slice(0, EXOG_PREVIEW).join(", ")}</span>
+      {codes.length > EXOG_PREVIEW && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto p-0 text-xs"
+              aria-label={`Lihat semua ${codes.length} variabel eksternal`}
+            >
+              +{codes.length - EXOG_PREVIEW} lainnya
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="max-h-72 overflow-y-auto">
+            <p className="mb-2 text-sm font-medium">{codes.length} variabel eksternal dipakai</p>
+            <ul className="flex flex-col gap-1 font-mono text-xs">
+              {codes.map((code) => (
+                <li key={code}>{code}</li>
+              ))}
+            </ul>
+          </PopoverContent>
+        </Popover>
+      )}
+    </span>
+  );
+}
 
 // CR v3.6 §1 — daftar run (semua role, terbaru dulu).
 export function RunsTable({ runs }: { runs: ForecastRunListItem[] }) {
@@ -68,6 +104,12 @@ export function RunsTable({ runs }: { runs: ForecastRunListItem[] }) {
           ) : (
             <span className="text-sm text-muted-foreground">Belum</span>
           ),
+      },
+      {
+        id: "external_variables",
+        accessorFn: (r) => r.external_variables?.length ?? 0,
+        header: "Variabel eksternal",
+        cell: ({ row }) => <ExternalVariablesCell codes={row.original.external_variables} />,
       },
       {
         id: "actions",

@@ -50,7 +50,7 @@ Buffer & EOQ: tersembunyi default, bisa ditampilkan lewat menu "Kolom", selalu a
 ## `ForecastRunListItem` (`GET /forecast/runs`) — `RunsTable`
 
 `created_at`, `created_by`, `horizon`, `n_products/n_completed/n_failed`, `status`,
-`n_pending_selection`, `has_planning`, `run_id` (link) — `app/(dashboard)/forecast/__tests__/page.test.tsx`.
+`n_pending_selection`, `has_planning`, `external_variables`, `run_id` (link) — `app/(dashboard)/forecast/__tests__/page.test.tsx`.
 
 ## `ProductDemandCoverage` (`GET /products/demand-coverage`) — `ProductPicker`
 

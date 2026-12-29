@@ -387,11 +387,13 @@ async def test_list_runs_milik_user(client, auth_headers, smooth_df):
     assert set(body["data"][0]) == {
         "run_id", "status", "horizon", "horizon_unit", "created_at", "created_by",
         "n_products", "n_completed", "n_failed", "n_pending_selection", "has_planning",
+        "external_variables",
     }
     assert body["data"][0]["n_products"] == 1
     assert body["data"][0]["n_completed"] == 1
     assert body["data"][0]["n_pending_selection"] == 0  # mode manual langsung berlaku
     assert body["data"][0]["has_planning"] is False
+    assert body["data"][0]["external_variables"] == []  # Moving Average tidak memakai exog
 
 
 @pytest.mark.asyncio
@@ -411,7 +413,7 @@ async def test_list_runs_menampilkan_run_user_lain_dengan_pembuat(client, auth_h
         {"run_id": "rx", "status": "done", "horizon": 3, "horizon_unit": "months",
          "created_at": None, "created_by": "PPIC Planner",
          "n_products": 0, "n_completed": 0, "n_failed": 0, "n_pending_selection": 0,
-         "has_planning": False}
+         "has_planning": False, "external_variables": []}
     ]
 
 
@@ -438,3 +440,32 @@ async def test_list_runs_has_planning_dari_proyeksi_stok(client, auth_headers, s
     res = await client.get("/api/v1/forecast/runs", headers=auth_headers)
 
     assert res.json()["data"][0]["has_planning"] is True
+
+
+@pytest.mark.asyncio
+async def test_list_runs_external_variables_dari_metode_berlaku(client, auth_headers, smooth_df):
+    # Gabungan unik lintas produk; mengikuti metode BERLAKU (penggantian planner ikut terbaca).
+    service = _override(
+        [_product("p1", "SKU-001"), _product("p2", "SKU-002")],
+        {"p1": _rows(smooth_df), "p2": _rows(smooth_df)},
+    )
+    payload = {"product_ids": ["p1", "p2"], "horizon": 3, "method": "moving_average"}
+    run_id = (await client.post("/api/v1/forecast/runs", headers=auth_headers, json=payload)).json()["data"]["run"]["run_id"]
+    first, second = await service._repo.list_results(run_id)
+    first.hyperparameters = {"exog_used": ["suhu", "promo"], "exog_dropped": {"inflasi": "constant"}}
+    second.hyperparameters = {"exog_used": ["suhu", "gt_yogurt"], "exog_dropped": {}}
+
+    async def listed():
+        res = await client.get("/api/v1/forecast/runs", headers=auth_headers)
+        return res.json()["data"][0]["external_variables"]
+
+    assert await listed() == ["gt_yogurt", "promo", "suhu"]
+
+    # Planner mengganti ke Moving Average (kandidat tanpa exog) → tidak ada variabel dipakai.
+    res = await client.post(
+        f"/api/v1/forecast/runs/{run_id}/selection",
+        headers=auth_headers,
+        json={"method": "moving_average", "reason": "uji"},
+    )
+    assert res.status_code == 200
+    assert await listed() == []
